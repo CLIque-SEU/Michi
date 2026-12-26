@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { installMockApi, bootWithWorkspace } from '../fixtures/mockApi';
 import { openSettings } from '../fixtures/shell';
 
-async function installPiCatalog(page: Page) {
+async function installPiCatalog(page: Page, manageEndpoint = false) {
   await installMockApi(page, {
     custom: async (route) => {
       const url = new URL(route.request().url());
@@ -29,7 +29,11 @@ async function installPiCatalog(page: Page) {
             },
             availableRuntimes: [{ id: 'pi', label: 'Pi (multi-provider)', available: true }],
             provider: 'openrouter',
-            providers: [{
+            providers: [
+              ...(manageEndpoint ? [{
+                id: 'openai-compatible', label: 'OpenAI-compatible', keyLabel: 'Key', envVars: [],
+                defaultModel: '', supportsReasoning: false, hasKey: false, customEndpoint: { canAdd: true },
+              }] : []),{
               id: 'openrouter',
               label: 'OpenRouter',
               keyLabel: 'OpenRouter API key',
@@ -126,4 +130,23 @@ test('a saved API key is a status the size of the buttons beside it', async ({ p
   await page.screenshot({ path: testInfo.outputPath('api-key-replacing.png'), fullPage: true });
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(settings.getByLabel('OpenRouter API key')).toHaveCount(0);
+});
+
+test('a new endpoint can be configured independently of New chats', async ({ page }) => {
+  const pane = await installPiCatalog(page, true);
+  const changes: unknown[] = [];
+  await page.route('**/api/agent/provider-endpoint', async route => {
+    changes.push(route.request().postDataJSON());
+    await route.fulfill({ json: { ok: true, providerId: 'openai-compatible-0fd25229-c96c-42ef-85f9-21131be2a3c9' } });
+  });
+  await pane.getByRole('combobox', { name: 'Pi provider' }).selectOption({ label: 'Add endpoint…' });
+  await pane.getByLabel('Endpoint name').fill('Work');
+  await pane.getByLabel('Base URL').fill('https://office.example/v1');
+  await pane.getByLabel('Model ID').fill('example-small');
+  await pane.getByLabel('Endpoint API key').fill('test-only');
+  await pane.getByRole('button', { name: 'Save endpoint' }).click();
+  await expect.poll(() => changes).toEqual([{
+    label: 'Work', baseUrl: 'https://office.example/v1', apiKey: 'test-only', modelId: 'example-small',
+  }]);
+  await expect(pane.getByRole('button', { name: /^New chats/ })).toContainText('Ox Alpha');
 });
