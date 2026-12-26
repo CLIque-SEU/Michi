@@ -554,8 +554,9 @@ export async function createPiSdkHarness(
     cacheWarming: 'off',
     images: { autoResize: false }, // Michi already enforces attachment budgets.
   });
+  const credentials = new (ai as any).InMemoryCredentialStore();
   const modelRuntime = await sdk.ModelRuntime.create({
-    credentials: new (ai as any).InMemoryCredentialStore(), modelsPath: null,
+    credentials, modelsPath: null,
     modelsStorePath: path.join(directory, 'models-cache.json'), refreshOnCreate: false,
   });
   const checkpoint = path.join(directory, 'host-history.sha256');
@@ -696,6 +697,12 @@ export async function createPiSdkHarness(
     async configureAuth(provider: string, apiKey: string | null) {
       // SDK preflight requires a configured auth entry even for a custom
       // stream. Bedrock's actual AWS chain stays in Michi's stream adapter.
+      // The OAuth-only provider ignores runtime API keys in SDK preflight.
+      // Use a non-secret in-memory marker; the stream resolves the real login.
+      if (provider === 'openai-codex') {
+        await credentials.modify(provider, () => ({ type: 'oauth', access: 'michi-host-managed-auth', refresh: '', expires: Number.MAX_SAFE_INTEGER }));
+        return;
+      }
       await modelRuntime.setRuntimeApiKey(provider, apiKey ?? 'michi-host-managed-auth');
     },
     subscribe(listener: (event: any) => void) { listeners.add(listener); return () => listeners.delete(listener); },

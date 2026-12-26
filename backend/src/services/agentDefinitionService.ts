@@ -14,6 +14,7 @@ import { getRuntime } from '../agents/registry';
 import { DEFAULT_DELEGATED_RUN_TTL_MS } from '../agents/runs/agentRunRetention';
 import { assertModelReasoningCompatible } from '../agents/modelReasoning';
 import type { AgentReasoning } from '../agents/types';
+import { hasPiChatGptLogin, piChatGptLogin } from '../agents/pi/piChatGpt';
 import { getProviderApiKey } from './secrets';
 import { AgentCapabilityCatalog } from './agentCapabilityCatalog';
 import { AgentDefinitionsRepository } from './agentDefinitionsRepository';
@@ -79,7 +80,9 @@ class RegisteredRuntimeReadiness implements RuntimeProfileReadiness {
     if (runtime.capabilities.apiKeys) {
       if (!profile.providerId) throw new Error(`runtime ${profile.runtimeId} requires a provider credential`);
       const keyOwner = process.env.MICHI_CLOUD === '1' ? ownerUserId : undefined;
-      if (!getProviderApiKey(profile.providerId, keyOwner)) {
+      const configured = profile.runtimeId === 'pi' && piChatGptLogin(profile.providerId)
+        ? await hasPiChatGptLogin(profile.providerId) : getProviderApiKey(profile.providerId, keyOwner);
+      if (!configured) {
         throw new Error(`provider ${profile.providerId} requires a configured credential`);
       }
     }

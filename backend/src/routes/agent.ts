@@ -223,7 +223,7 @@ export function setupAgentRoutes(opts?: AgentRouteOptions): Router {
     const effectiveProvider = resolveProvider(cfg.runtime, userId);
 
     if (hasProviders(active)) {
-      const readiness = providerReadinessForRequest(await active.listProviders(), _req);
+      const readiness = await providerReadinessForRequest(await active.listProviders(), _req);
       providers = readiness.providers;
       // hasRequiredKey gates the welcome modal. Provider selection can be
       // stale or point at an operator-managed provider that is temporarily
@@ -290,7 +290,7 @@ export function setupAgentRoutes(opts?: AgentRouteOptions): Router {
     const cached = refresh ? null : cache?.loadCatalog(runtimeId, provider);
     if (cached) {
       res.json({
-        providers: providerReadinessForRequest(cached.providers, req).providers,
+        providers: (await providerReadinessForRequest(cached.providers, req)).providers,
         models: cached.models,
         capabilities: runtime.capabilities,
       });
@@ -309,7 +309,7 @@ export function setupAgentRoutes(opts?: AgentRouteOptions): Router {
     const providers = hasProviders(runtime) ? await runtime.listProviders() : [];
     const models = await listRuntimeModels(runtime, provider, refresh, req.user?.id);
     cache?.saveCatalog(runtimeId, { models, providers }, provider);
-    res.json({ providers: providerReadinessForRequest(providers, req).providers, models, capabilities: runtime.capabilities });
+    res.json({ providers: (await providerReadinessForRequest(providers, req)).providers, models, capabilities: runtime.capabilities });
   });
 
   router.get("/agent/models", requireRequestAccess, async (req: Request, res: Response) => {

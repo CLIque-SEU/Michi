@@ -3,6 +3,7 @@ import type { StructuredCompletion, StructuredCompletionOptions } from '../types
 import { refreshBedrockCredentialsIfNeeded } from '../../services/bedrockCredentialManager';
 import { resolveBedrockCredentials } from '../../services/bedrockCredentials';
 import { abortable } from '../runtimeLifecycle';
+import { piChatGptAccess, piChatGptLogin } from './piChatGpt';
 import { loadPiAi } from './piAi';
 import { TITLE_INSTRUCTIONS, buildTitleInput, cleanGeneratedTitle } from '../../services/titleGeneration';
 import { log } from '../../services/logger';
@@ -51,7 +52,9 @@ async function completePiText(opts: PiTextOptions): Promise<{ text: string; mode
   timer.unref?.();
   try {
     const credentials: Record<string, unknown> = {};
-    if (providerUsesAwsCredentials(provider)) {
+    if (piChatGptLogin(provider)) {
+      credentials.apiKey = await piChatGptAccess(provider, controller.signal);
+    } else if (providerUsesAwsCredentials(provider)) {
       const creds = resolveBedrockCredentials();
       if (!creds) throw new Error('Amazon Bedrock credentials not configured — add them in Settings or set AWS_PROFILE + AWS_REGION env vars.');
       await abortable(refreshBedrockCredentialsIfNeeded(creds), controller.signal);

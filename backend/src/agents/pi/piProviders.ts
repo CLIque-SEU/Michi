@@ -1,3 +1,4 @@
+import { piChatGptLogin } from './piChatGpt';
 import { loadPiAi } from "./piAi";
 import { DEFAULT_MODELS } from "../agentConfig";
 import { cachedOpenRouterModels, fetchOpenRouterModels, type OpenRouterModelInfo } from "./openrouterModels";
@@ -205,6 +206,25 @@ const MICHI_PROVIDERS: PiProviderInfo[] = [
         discovery: "openai",
         supportsReasoning: true,
         keyUrl: "https://platform.moonshot.ai",
+    },
+    {
+        id: "openai-chatgpt",
+        name: "ChatGPT (Pi login)",
+        apiKeyLabel: "Pi /login openai",
+        envVars: [],
+        defaultModel: "gpt-5.5",
+        upstreamProviderId: "openai",
+        supportsReasoning: true,
+        requiresUserKey: false,
+    },
+    {
+        id: "openai-codex",
+        name: "ChatGPT (Pi Codex legacy)",
+        apiKeyLabel: "Pi /login openai-codex",
+        envVars: [],
+        defaultModel: "gpt-6-astra",
+        supportsReasoning: true,
+        requiresUserKey: false,
     },
     {
         id: "zai",
@@ -429,11 +449,12 @@ export async function listPiModels(provider: string, userId?: string): Promise<P
     }
 
     const piMod = await loadPiAi();
-    const builtinModels = (piMod as any).getModels(provider) as Array<Record<string, any>>;
+    const builtinModels = (piMod as any).getModels(getUpstreamProviderId(provider)) as Array<Record<string, any>>;
     const rawModels: Array<Record<string, any>> = provider === 'google'
         ? [geminiArgonModel(), ...builtinModels.filter((model) => model.id !== GEMINI_ARGON_ID)]
         : builtinModels;
     const staticModels = rawModels.map((m) => toPiModelInfo(piMod, m, info.supportsReasoning));
+    if (piChatGptLogin(provider)) return staticModels;
     return mergeCatalogWithDiscovery(info, piMod, rawModels, staticModels);
 }
 
@@ -789,6 +810,8 @@ export async function resolvePiModel(provider: string, modelId: string, endpoint
 
     const piMod = await loadPiAi();
     const builtin = (piMod as any).getModel(upstreamProvider, modelId);
+    // Never let a remote catalog descriptor select where a CLI token is sent.
+    if (!builtin && piChatGptLogin(provider)) throw new Error(`Unknown ${provider} model: ${modelId}`);
     if (builtin) return upstreamProvider === 'openrouter' && isOpenRouterArgon(modelId)
         ? { ...builtin, thinkingLevelMap: argonThinkingLevelMap(false) } : builtin;
 
@@ -904,6 +927,8 @@ export async function verifyPiProviderKey(
         };
     }
 
+    const login = piChatGptLogin(provider);
+    if (login) return { ok: false, provider, model: "", latencyMs: 0, error: `Use pi /login ${login} instead of an API key.` };
     // Bedrock: authenticate via AWS credential chain, not a single API key.
     const isAwsCred = providerUsesAwsCredentials(provider);
     const apiKey = isAwsCred ? null : explicitPiApiKey(provider, opts.apiKey ?? opts.key);

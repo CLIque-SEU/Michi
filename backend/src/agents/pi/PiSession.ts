@@ -33,6 +33,7 @@ import type {
 import { prepareAttachments, readInlineImages, type ResolvedAttachment } from "../attachments";
 import type { NormalizedEvent, PermissionOption } from "../../services/chatEvents";
 import type { AgentSessionState, PlanEntry } from "michi-shared";
+import { piChatGptAccess, piChatGptLogin } from './piChatGpt';
 import { resolvePiRequestTarget } from './piRequestTarget';
 import { customEndpointFetch } from './customEndpointFetch';
 import type { AgentToolBridge } from "../toolBridge";
@@ -641,14 +642,14 @@ export class PiSession implements AgentSession {
         if (!modelIds.length) throw new Error(`${provider} has no chat models`);
         const upstreamProvider = getUpstreamProviderId(provider);
 
-        // Resolve authentication: AWS credential chain for Bedrock, API key for everything else.
+        const chatGpt = piChatGptLogin(provider);
         const isAwsCred = providerUsesAwsCredentials(provider);
         let bedrock: BedrockAuth | null = null;
 
         if (isAwsCred) {
             bedrock = await abortable(prepareBedrockAuth(), signal);
             if (!bedrock) throw new Error(BEDROCK_NOT_CONFIGURED);
-        } else if (!apiKey) {
+        } else if (!apiKey && !chatGpt) {
             const name = getProviderInfo(provider)?.name ?? provider;
             const hint = ownerUserId
                 ? `${name} API key not set for your account — add it in Settings.`
@@ -678,6 +679,7 @@ export class PiSession implements AgentSession {
             return streamSimpleWithFallback(piMod, upstreamProvider, modelAttempts, c,
                 { ...options, ...(apiKey ? { apiKey } : {}), ...bedrock?.streamOptions,
                     ...(endpoint && { fetch: customEndpointFetch(endpoint.baseUrl, 'chat/completions') }) }, bedrock?.authRetry, {
+                resolveApiKey: chatGpt ? () => piChatGptAccess(provider, options.signal ?? signal) : undefined,
                 onRetry: (detail) => this.activePush?.({ kind: 'retry_start', detail }),
                 onRecovered: () => this.activePush?.({ kind: 'retry_end' }),
             });

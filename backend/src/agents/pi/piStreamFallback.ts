@@ -17,7 +17,7 @@ export function streamSimpleWithFallback(
     /** Bedrock: an auth error before any output refreshes credentials and retries the same model once. */
     authRetry?: { isAuthError(ev: any): boolean; refresh(): Promise<boolean> },
     /** Visibility for silent recovery: onRetry names what is being tried; onRecovered fires once output (or the final error) arrives. */
-    hooks?: { onRetry?(detail: string): void; onRecovered?(): void },
+    hooks?: { resolveApiKey?(): Promise<string>; onRetry?(detail: string): void; onRecovered?(): void },
 ): any /* AssistantMessageEventStream */ {
     const outer = piMod.createAssistantMessageEventStream();
     const attempts = models.length > 0 ? models : [undefined];
@@ -63,7 +63,9 @@ export function streamSimpleWithFallback(
 
             try {
                 options?.signal?.throwIfAborted();
-                const inner = piMod.streamSimple(model, context, options);
+                const request = hooks?.resolveApiKey ? { ...options, apiKey: await hooks.resolveApiKey() } : options;
+                options?.signal?.throwIfAborted();
+                const inner = piMod.streamSimple(model, context, request);
                 let terminalSeen = false;
                 for await (const ev of inner) {
                     if (ev?.type === 'error' && (options?.signal?.aborted || ev.reason === 'aborted' || ev.error?.stopReason === 'aborted')) {

@@ -32,7 +32,7 @@ export interface ReadyModelsDeps {
   /** The registered runtimes; defaults to the registry. */
   runtimes?: () => readonly AgentRuntime[];
   /** Which of a provider runtime's providers have usable credentials; defaults to the /agent/status inputs. */
-  readyProviders?: (providers: readonly AgentProviderInfo[], userId: string | undefined) => AgentProviderInfo[];
+  readyProviders?: (providers: readonly AgentProviderInfo[], userId: string | undefined) => AgentProviderInfo[] | Promise<AgentProviderInfo[]>;
 }
 
 const DEFAULT_LIST_TIMEOUT_MS = 8_000;
@@ -44,16 +44,16 @@ function clampLabel(label: string): string {
   return label.length > MULTI_MODEL_LIMITS.label ? `${label.slice(0, MULTI_MODEL_LIMITS.label - 1)}…` : label;
 }
 
-function defaultReadyProviders(providers: readonly AgentProviderInfo[], userId: string | undefined): AgentProviderInfo[] {
+async function defaultReadyProviders(providers: readonly AgentProviderInfo[], userId: string | undefined): Promise<AgentProviderInfo[]> {
   // BYOK: in cloud mode key presence is per user (routes/agent.ts /agent/status).
   const keyPresence: Record<string, boolean> = userId
     ? Object.fromEntries(listUserProviderKeys(userId).map((row) => [row.provider, true]))
     : listProviderKeyPresence(providers.map((provider) => provider.id));
-  return evaluateProviderReadiness(providers, {
+  return (await evaluateProviderReadiness(providers, {
     keyPresence,
     resolveOperatorKey: (providerId) => getProviderApiKey(providerId, userId),
     hasAwsCredentials: hasBedrockCredentials(),
-  }).providers.filter((provider) => provider.hasKey && !providerHasNoChatModels(provider.id));
+  })).providers.filter((provider) => provider.hasKey && !providerHasNoChatModels(provider.id));
 }
 
 function configUserId(ownerUserId: string | null): string | undefined {
@@ -277,7 +277,7 @@ export class ReadyModelsService {
       };
     }
     const all = await runtime.listProviders();
-    const ready = this.readyProviders(withPiEndpoints(all, userId), userId).slice(0, MAX_PROVIDERS);
+    const ready = (await this.readyProviders(withPiEndpoints(all, userId), userId)).slice(0, MAX_PROVIDERS);
     if (ready.length === 0) return null;
     const configuredProvider = resolveProvider(runtime.id, userId);
     const defaultProvider = ready.find((provider) => provider.id === configuredProvider) ?? ready[0];

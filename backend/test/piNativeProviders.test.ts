@@ -32,7 +32,7 @@ test('Settings includes every SDK provider, including those with no chat models'
   const sdk = (await importSdk()).builtinModels();
   const providers = await runtime.listProviders();
   const ids = providers.map(p => p.id);
-  assert.deepEqual(new Set(ids), new Set([...sdk.getProviders().map(p => p.id), 'openrouter-free', 'openai-compatible']));
+  assert.deepEqual(new Set(ids), new Set([...sdk.getProviders().map(p => p.id), 'openrouter-free', 'openai-compatible', 'openai-chatgpt']));
   assert.equal(new Set(ids).size, ids.length);
   for (const p of sdk.getProviders()) {
     const entry = providers.find(row => row.id === p.id)!;
@@ -64,9 +64,9 @@ test('a classifier-only provider has no chat attempts and cannot become a ready 
   process.env.MICHI_ENCRYPTION_KEY = Buffer.alloc(32, 1).toString('base64');
   storeProviderApiKey(id, 'classifier-test-key', 'classifier-user');
   assert.equal(resolveDefaultPiProvider({ pi: id }, id, 'classifier-user'), 'openrouter-free');
-  assert.equal(evaluateProviderReadiness([entry], {
+  assert.equal((await evaluateProviderReadiness([entry], {
     keyPresence: { [id]: true }, resolveOperatorKey: () => null, hasAwsCredentials: false,
-  }).hasRequiredKey, false);
+  })).hasRequiredKey, false);
   registerRuntime(runtime);
   updateAgentConfig({ runtime: 'pi' }, 'classifier-user');
   assert.equal((await applyAgentOptions({ provider: id, model: 'classifier' }, 'classifier-user')).status, 400);

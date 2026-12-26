@@ -71,7 +71,7 @@ export function isLoopbackHost(host: string): boolean {
  * loopback listener. An access configuration resolveAccessPolicy rejects is
  * not one.
  */
-function isPersonalLocalBackend(env: NodeJS.ProcessEnv = process.env): boolean {
+export function isPersonalLocalBackend(env: NodeJS.ProcessEnv = process.env): boolean {
   try {
     if (resolveAccessPolicy(env).mode !== 'local') return false;
   } catch {

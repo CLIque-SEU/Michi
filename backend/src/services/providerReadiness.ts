@@ -1,3 +1,4 @@
+import { hasPiChatGptLogin, piChatGptLogin } from '../agents/pi/piChatGpt';
 import type { AgentProviderInfo } from '../agents/types';
 import { providerHasNoChatModels, providerUsesAwsCredentials } from '../agents/pi/piProviders';
 
@@ -12,11 +13,12 @@ export interface ProviderReadiness {
   hasRequiredKey: boolean;
 }
 
-export function evaluateProviderReadiness(
+export async function evaluateProviderReadiness(
   providers: readonly AgentProviderInfo[],
   options: ProviderReadinessOptions,
-): ProviderReadiness {
-  const hasUsableCredentials = (provider: AgentProviderInfo): boolean => {
+): Promise<ProviderReadiness> {
+  const hasUsableCredentials = (provider: AgentProviderInfo): boolean | Promise<boolean> => {
+    if (piChatGptLogin(provider.id)) return hasPiChatGptLogin(provider.id);
     // A cloud endpoint row persists after its key is cleared. Use the bound
     // credential status, not the presence of the encrypted settings row.
     if (provider.customEndpoint && provider.hasKey !== undefined) return provider.hasKey;
@@ -29,10 +31,10 @@ export function evaluateProviderReadiness(
     return !!options.keyPresence[provider.id];
   };
 
-  const providersWithStatus = providers.map((provider) => ({
+  const providersWithStatus = await Promise.all(providers.map(async (provider) => ({
     ...provider,
-    hasKey: hasUsableCredentials(provider),
-  }));
+    hasKey: await hasUsableCredentials(provider),
+  })));
 
   return {
     providers: providersWithStatus,

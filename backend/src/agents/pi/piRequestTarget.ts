@@ -1,6 +1,7 @@
 import { isCustomPiProvider } from 'michi-shared';
 import { readCustomPiEndpoint } from '../../services/customPiEndpoint';
 import { getRuntimeDeps } from '../runtimeDeps';
+import { piChatGptLogin } from './piChatGpt';
 import { explicitPiApiKey, getModelAttemptIds, providerUsesAwsCredentials } from './piProviders';
 
 /** Pi's per-runtime provider memory survives a switch to another default runtime. */
@@ -20,6 +21,6 @@ export function resolvePiRequestTarget(requestedProvider?: string | null, reques
   const model = requestedModel || (provider === configured ? agentConfig.resolveModel('pi', ownerUserId) : undefined) || endpoint?.modelId;
   const modelIds = getModelAttemptIds(provider, model);
   const apiKey = isCustomPiProvider(provider) ? endpoint?.apiKey || null
-    : providerUsesAwsCredentials(provider) ? null : explicitPiApiKey(provider, providerKeys.getProviderApiKey(provider, ownerUserId));
+    : providerUsesAwsCredentials(provider) || piChatGptLogin(provider) ? null : explicitPiApiKey(provider, providerKeys.getProviderApiKey(provider, ownerUserId));
   return { provider, modelIds, endpoint, apiKey };
 }

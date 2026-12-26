@@ -18,7 +18,7 @@ export async function findRemoteRuntimeDefault(
       if (runtime.capabilities.apiKeys) {
         if (!hasProviders(runtime)) continue;
         const providers = withPiEndpoints(await runtime.listProviders());
-        const readiness = evaluateProviderReadiness(providers, {
+        const readiness = await evaluateProviderReadiness(providers, {
           keyPresence: listProviderKeyPresence(providers.map(provider => provider.id)),
           resolveOperatorKey: id => getProviderApiKey(id),
           hasAwsCredentials: hasBedrockCredentials(),
