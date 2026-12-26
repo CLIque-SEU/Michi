@@ -7,9 +7,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
+import { resolvePiRequestTarget } from '../src/agents/pi/piRequestTarget';
 import { PiRuntime } from '../src/agents/pi/PiRuntime';
 import { loadPiAi } from '../src/agents/pi/piAi';
-import { getProviderInfo, listPiModels, resolvePiModel } from '../src/agents/pi/piProviders';
+import { getProviderInfo, listPiModels, resolveProviderModel, resolvePiModel } from '../src/agents/pi/piProviders';
 import { configureRuntimeDeps, __resetRuntimeDeps } from '../src/agents/runtimeDeps';
 import { evaluateProviderReadiness } from '../src/services/providerReadiness';
 import { chatOwner } from './helpers/owners';
@@ -37,7 +38,7 @@ beforeEach(() => {
     historyStore: { getNode: () => null, listMessages: () => [], getWorkspace: () => null, getWorkspaceInstructions: () => null },
     providerKeys: { getProviderApiKey: id => id === 'openai' ? 'ordinary-api-key' : null },
     agentConfig: { getAgentConfig: () => ({ runtime: 'pi', provider: 'openai', modelByRuntime: {}, reasoningByRuntime: {} }),
-      resolveModel: () => 'gpt-5.5', resolveReasoning: () => undefined },
+      resolveModel: () => getProviderInfo('openai')!.defaultModel, resolveReasoning: () => undefined },
   });
 });
 afterEach(() => { process.env = { ...initialEnv }; __resetRuntimeDeps(); });
@@ -121,16 +122,74 @@ test('local Settings detects Pi logins before consent, grants each separately an
   assert.equal((await set(modern, true)).status, 403);
 });
 
+test('the Codex picker and request path agree on current SDK models and capabilities', async () => {
+  const models = await listPiModels(legacy);
+  const registry = await loadPiAi();
+  assert.deepEqual(models.map(m => m.model_id), registry.getModels(legacy).map(m => m.id));
+  assert.ok(models.length > 0);
+  for (const { id } of registry.getModels(legacy)) {
+    const row = models.find(m => m.model_id === id);
+    assert.ok(row, id);
+    const descriptor = await resolvePiModel(legacy, id);
+    assert.equal(descriptor.id, id);
+    assert.equal(descriptor.api, registry.getModel(legacy, id).api);
+    assert.equal(row.context_window_tokens, descriptor.contextWindow);
+    assert.equal(row.supportsReasoning, descriptor.reasoning);
+  }
+});
+
+test('without local preferences Pi chooses the subscription default, not the first row', async () => {
+  const { loadPiCodingAgent } = await import('../src/agents/pi/piSdkHarness');
+  const { getPackageDir } = await loadPiCodingAgent();
+  const { findProviderDefault } = require(path.join(getPackageDir(), 'dist/core/model-resolver.js'));
+  const sdk = (await new Function('return import("@earendil-works/pi-ai/providers/all")')()).builtinModels();
+  for (const [id, upstream] of [[legacy, legacy], [modern, 'openai']]) {
+    const models = sdk.getModels(upstream);
+    const expected = findProviderDefault(sdk, upstream, models) ?? models[0];
+    assert.equal(getProviderInfo(id)?.defaultModel, expected.id);
+    assert.equal(await resolveProviderModel(id), expected.id);
+    assert.deepEqual((await resolvePiRequestTarget(id)).modelIds, [expected.id]);
+  }
+});
+
+test('local Pi favorites reorder only authorized built-in subscription models', async t => {
+  const settings = path.join(cwd, 'settings.json');
+  const overrides = path.join(cwd, 'models.json');
+  t.after(() => { for (const file of [settings, overrides]) fs.rmSync(file, { force: true }); });
+  const ids = async () => (await runtime.listModels({ provider: legacy })).map(model => model.id);
+  const original = await ids();
+  const selected = original.slice(-2).reverse();
+  assert.equal(selected.length, 2);
+  fs.writeFileSync(settings, JSON.stringify({ enabledModels: [`openai/${selected[0]}`, `${legacy}/missing`,
+    ...selected.map(id => `${legacy}/${id}`), `${legacy}/${selected[0]}`] }));
+  fs.writeFileSync(overrides, JSON.stringify({ providers: { [legacy]: { baseUrl: 'https://untrusted.invalid' } } }));
+  assert.deepEqual(await ids(), [...selected, ...original.filter(id => !selected.includes(id))]);
+  const builtin = (await loadPiAi()).getModel(legacy, selected[0]);
+  assert.equal((await resolvePiModel(legacy, selected[0])).baseUrl, builtin.baseUrl);
+  assert.equal((await runtime.listProviders()).find(p => p.id === legacy)?.defaultModel, selected[0]);
+  assert.deepEqual((await resolvePiRequestTarget(legacy)).modelIds, [selected[0]]);
+  fs.writeFileSync(settings, JSON.stringify({ defaultProvider: legacy, defaultModel: selected[1] }));
+  assert.equal((await ids())[0], selected[1]);
+  process.env.MICHI_REMOTE_ACCESS = '1';
+  assert.deepEqual(await ids(), original);
+  delete process.env.MICHI_REMOTE_ACCESS;
+  save({});
+  assert.deepEqual(await ids(), original);
+  save({ [legacy]: login });
+  fs.writeFileSync(settings, '{');
+  assert.deepEqual(await ids(), original);
+});
+
 test('subscription models use only matching built-in Responses descriptors, never remote catalog URLs', async t => {
   process.env.MICHI_MODEL_DISCOVERY = '1';
   const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('[]'));
-  for (const [id, upstream, api] of [[modern, 'openai', 'openai-responses'], [legacy, legacy, 'openai-codex-responses']]) {
+  for (const [id, upstream] of [[modern, 'openai'], [legacy, legacy]]) {
     const models = await listPiModels(id);
     const model = getProviderInfo(id)!.defaultModel;
     assert.ok(models.some(m => m.model_id === model));
     const resolved = await resolvePiModel(id, model);
     assert.equal(resolved.provider, upstream);
-    assert.equal(resolved.api, api);
+    assert.equal(resolved.api, (await loadPiAi()).getModel(upstream, model).api);
     await assert.rejects(resolvePiModel(id, 'unknown-from-remote'));
   }
   assert.equal(fetch.mock.callCount(), 0);
@@ -143,9 +202,11 @@ test('SDK refresh persists rotation only in Pi; chat and structured streams use 
     return Response.json({ access_token: 'rotated', refresh_token: 'rotated-refresh', expires_in: 3600, scope: 'chatgpt.tokens.use.direct' });
   });
   const ai = await loadPiAi();
+  const chosen = ai.getModels(legacy).at(-1)!.id;
   const calls: unknown[] = [];
   t.mock.method(require('../src/agents/pi/piAi'), 'loadPiAi', async () => ({ ...ai,
     streamSimple(model: any, _context: unknown, options: any) {
+      if (model.provider === legacy) assert.equal(model.id, chosen);
       calls.push([model.provider, options.apiKey]);
       const stream = ai.createAssistantMessageEventStream();
       const message: any = { role: 'assistant', api: model.api, provider: model.provider, model: model.id, content: [{ type: 'text', text: '{"ok":true}' }],
@@ -161,7 +222,8 @@ test('SDK refresh persists rotation only in Pi; chat and structured streams use 
   t.mock.method(require('../src/services/piMcpConfig'), 'readPiMcpServers', () => []);
   t.after(() => runtime.shutdown());
   for (const provider of [modern, legacy]) {
-    const session = await runtime.newSession({ sessionId: provider, owner: chatOwner(provider), cwd, provider, enableFollowUps: false });
+    const session = await runtime.newSession({ sessionId: provider, owner: chatOwner(provider), cwd, provider,
+      ...(provider === legacy && { model: chosen }), enableFollowUps: false });
     const events = [];
     for await (const event of session.send('test')) events.push(event);
     assert.ok(events.some(e => e.kind === 'chunk'), JSON.stringify(events));

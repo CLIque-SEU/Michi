@@ -35,7 +35,7 @@ import {
 import { isOwnerScopedAccess, requestOwnerUserId } from "../services/accessPolicy";
 import { isAdminRequest, requireAdmin } from "./middleware/admin";
 import { requireRequestAccess } from './middleware/sessionAccess';
-import { isCustomPiProvider, type AgentProviderInfo } from 'michi-shared';
+import { hasPrivatePiCatalog, isCustomPiProvider, type AgentProviderInfo } from 'michi-shared';
 import { endpointTarget, readCustomPiEndpoint, withPiEndpoints, writeCustomPiEndpoint } from '../services/customPiEndpoint';
 import { isWebSearchFeatureEnabled, isWebSearchProviderId } from "../services/searchProviders";
 import {
@@ -288,7 +288,7 @@ export function setupAgentRoutes(opts?: AgentRouteOptions): Router {
       ? typeof req.query.provider === "string" ? req.query.provider : resolveProvider(runtimeId, req.user?.id)
       : undefined;
     const refresh = req.query.refresh === "1";
-    const cache = isCustomPiProvider(provider) ? null : catalogCache;
+    const cache = hasPrivatePiCatalog(provider) ? null : catalogCache;
 
     // Cache-first: return cached catalog immediately when available.
     const cached = refresh ? null : cache?.loadCatalog(runtimeId, provider);

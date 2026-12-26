@@ -30,13 +30,13 @@ it.each(['models', 'runtime-catalog'] as const)('sends explicit and expired %s r
   expect(lastUrl().searchParams.get('refresh')).toBe('1');
 });
 
-it('reloads a named endpoint after editing its URL or credentials', async () => {
-  const provider = 'openai-compatible-0fd25229-c96c-42ef-85f9-21131be2a3c9';
-  const fetch = vi.fn(async () => new Response(JSON.stringify({ models: [], providers: [], capabilities })));
-  vi.stubGlobal('fetch', fetch);
-  for (let i = 0; i < 2; i++) {
-    await listAgentModels({ runtime: 'pi', provider, connectionId: 'local' });
-    await fetchRuntimeCatalog('pi', provider, { connectionId: 'local' });
-  }
-  expect(fetch).toHaveBeenCalledTimes(4);
-});
+it.each(['openai-compatible-0fd25229-c96c-42ef-85f9-21131be2a3c9', 'openai-chatgpt', 'openai-codex'])(
+  'reloads %s after changes to local preferences or credentials', async provider => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ models: [], providers: [], capabilities })));
+    vi.stubGlobal('fetch', fetch);
+    for (let i = 0; i < 2; i++) {
+      await listAgentModels({ runtime: 'pi', provider, connectionId: 'local' });
+      await fetchRuntimeCatalog('pi', provider, { connectionId: 'local' });
+    }
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });

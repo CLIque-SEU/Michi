@@ -42,7 +42,7 @@ async function completePiText(opts: PiTextOptions): Promise<{ text: string; mode
   opts.signal?.throwIfAborted();
   // As for a Pi turn: a local backend uses the desktop's own configuration and keys.
   const ownerUserId = process.env.MICHI_CLOUD === '1' ? opts.ownerUserId ?? undefined : undefined;
-  const { provider, modelIds: [modelId], endpoint, apiKey } = resolvePiRequestTarget(opts.provider?.trim(), opts.model?.trim(), ownerUserId);
+  const { provider, modelIds: [modelId], endpoint, apiKey } = await resolvePiRequestTarget(opts.provider?.trim(), opts.model?.trim(), ownerUserId);
   if (modelId === undefined) throw new Error(`${provider} has no chat models`);
   const controller = new AbortController();
   const stop = () => controller.abort();

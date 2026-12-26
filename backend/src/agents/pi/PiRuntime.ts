@@ -48,6 +48,7 @@ import { isMaintenanceProfile } from '../maintenancePolicy';
 import { renderBranchContext } from "../../services/branchBoundary";
 import {
     listPiModels,
+    resolveProviderModel,
     listProviderInfos,
     providerHasNoChatModels,
     selectDefaultModelId,
@@ -464,21 +465,22 @@ export class PiRuntime implements AgentRuntimeWithProviders {
 
     /** Used by /api/agent/status to surface the multi-provider catalog. */
     async listProviders(): Promise<AgentProviderInfo[]> {
-        return listProviderInfos().map((p) => ({
+        return Promise.all(listProviderInfos().map(async (p) => ({
             id: p.id,
             label: p.name,
             keyLabel: p.apiKeyLabel,
             envVars: p.envVars,
             // The UI selects this entry in the model picker, so it has to name
             // the model users actually get (the floating alias when there is one).
-            defaultModel: selectDefaultModelId(p),
+            defaultModel: piChatGptLogin(p.id)
+                ? await resolveProviderModel(p.id) : selectDefaultModelId(p),
             ...(providerHasNoChatModels(p.id) ? { hasChatModels: false } : {}),
             keyUrl: p.keyUrl,
             supportsReasoning: p.supportsReasoning,
             requiresUserKey: p.requiresUserKey,
             modelLocked: p.modelLocked,
             ...(p.id === OPENAI_COMPATIBLE_PROVIDER_ID && { customEndpoint: {} }),
-        }));
+        })));
     }
 
     async hasProviderCredential(provider: string, ownerUserId?: string): Promise<boolean> {
@@ -491,7 +493,7 @@ export class PiRuntime implements AgentRuntimeWithProviders {
      * key when the body omits one (e.g. a "verify the key I just saved" flow).
      */
     async verifyProviderKey(body: VerifyProviderKeyOptions, ownerUserId?: string): Promise<VerifyProviderKeyResult> {
-        const { provider, modelIds: [model], endpoint, apiKey } = resolvePiRequestTarget(body.provider, body.model, ownerUserId);
+        const { provider, modelIds: [model], endpoint, apiKey } = await resolvePiRequestTarget(body.provider, body.model, ownerUserId);
         const key = isCustomPiProvider(provider) ? apiKey : body.key ?? apiKey;
         return verifyPiProviderKey({ provider, endpoint, key: key ?? undefined, model });
     }

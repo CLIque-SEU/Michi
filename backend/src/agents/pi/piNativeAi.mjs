@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { builtinModels } from '@earendil-works/pi-ai/providers/all';
 import { findEnvKeys, streamSimple as compatStreamSimple } from '@earendil-works/pi-ai/compat';
 export * from '@earendil-works/pi-ai/compat';
@@ -9,6 +11,10 @@ export const getModel = registry.getModel.bind(registry);
 export const getModels = registry.getModels.bind(registry);
 
 export function describeNativeProviders() {
+  // Pi does not re-export its default resolver. Resolve it beside the pinned
+  // SDK at build time; the packaged server consumes only the resulting IDs.
+  const resolver = new URL('core/model-resolver.js', import.meta.resolve('@earendil-works/pi-coding-agent'));
+  const { findProviderDefault } = createRequire(import.meta.url)(fileURLToPath(resolver));
   // findEnvKeys lists *configured* names. Supply a value for every name it
   // probes so the build records the SDK's ordered bindings, independent of
   // the builder's own environment. Only names enter the bundle.
@@ -18,6 +24,8 @@ export function describeNativeProviders() {
     return {
       id: provider.id,
       name: provider.name,
+      loginName: provider.auth.oauth?.name,
+      recommendedModel: findProviderDefault(registry, provider.id, chat)?.id,
       apiKeyLabel: provider.auth.apiKey?.name ?? `${provider.name} access token`,
       envVars: findEnvKeys(provider.id, configured) ?? [],
       defaultModel: chat[0]?.id ?? '',

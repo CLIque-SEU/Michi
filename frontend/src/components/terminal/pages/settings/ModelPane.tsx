@@ -42,7 +42,7 @@ import { CustomEndpointRows } from './CustomEndpointRows';
 import { PiLoginRows } from './PiLoginRows';
 import { BedrockConfigPanel } from './BedrockConfigPanel';
 import { approveForMeRuntimeIds, declaredFullAccess, displayedPermissionChoice, ORDERED_PERMISSION_CHOICES, supportsChatYolo, TRUST_WITHOUT_SANDBOX_DESCRIPTION, type DeclaredFullAccess } from '../../../../lib/chatPermissionModes';
-import { chatPermissionChoiceParts, type ChatPermissionChoice, DICTATION_AUTO_LANGUAGES, DICTATION_LANGUAGES, isDictationLanguage, runtimeShortLabel } from 'michi-shared';
+import { chatPermissionChoiceParts, type ChatPermissionChoice, DICTATION_AUTO_LANGUAGES, DICTATION_LANGUAGES, isDictationLanguage, piLoginProvider, runtimeShortLabel } from 'michi-shared';
 import { SettingsRow, SettingsSection } from './SettingsSection';
 import { UserInstructionsRow } from './UserInstructionsSection';
 import { ClaudeSubagentSection } from './ClaudeSubagentSection';
@@ -409,7 +409,7 @@ function ProviderSettings({ status, onChanged }: { status: AgentStatus; onChange
   const adding = canAdd && selection === 'add-endpoint';
   const selected = providers.find(item => item.id === selection)
     ?? providers.find(item => item.id === (active ? status.provider : status.providerByRuntime?.pi)) ?? providers[0];
-  const logins = all.filter(item => item.id === 'openai-chatgpt' || item.id === 'openai-codex');
+  const logins = all.filter(item => piLoginProvider(item.id));
   const endpoint = selected?.customEndpoint;
   const model = endpoint?.modelId ?? (active && selected?.id === status.provider ? status.model : '');
   const saved = (providerId?: string) => {

@@ -1,4 +1,4 @@
-import { piChatGptLogin } from './piChatGpt';
+import { piChatGptLogin, piLoginPreferences } from './piChatGpt';
 import { loadPiAi } from "./piAi";
 import { DEFAULT_MODELS } from "../agentConfig";
 import { cachedOpenRouterModels, fetchOpenRouterModels, type OpenRouterModelInfo } from "./openrouterModels";
@@ -90,6 +90,31 @@ export const OPENROUTER_FREE_PRIMARY_MODEL =
 export const OPENROUTER_FREE_FALLBACK_MODEL =
     process.env.OPENROUTER_FREE_FALLBACK_MODEL || "openrouter/free";
 
+// Settings, startup env bindings and persisted config all read synchronously.
+// The production build embeds just these rows. Source execution (Node 22.19+)
+// reads the same registry through the ESM bridge.
+declare const __MICHIBUNDLE__: boolean | undefined;
+type NativeProvider = PiProviderInfo & { loginName?: string; recommendedModel?: string };
+declare const __MICHI_PI_NATIVE_PROVIDERS__: NativeProvider[];
+const nativeProviders: NativeProvider[] = typeof __MICHIBUNDLE__ !== "undefined" && __MICHIBUNDLE__
+    ? __MICHI_PI_NATIVE_PROVIDERS__
+    : require("./piNativeAi.mjs").describeNativeProviders();
+
+function nativeDefault(native: NativeProvider): string {
+    return native.recommendedModel ?? native.defaultModel;
+}
+
+function subscription(id: string): PiProviderInfo {
+    const login = piChatGptLogin(id);
+    const native = nativeProviders.find(p => p.id === login);
+    if (!native?.loginName) throw new Error(`Pi SDK has no OAuth provider for ${id}`);
+    return {
+        id, name: native.loginName, upstreamProviderId: login,
+        apiKeyLabel: `Pi /login ${login}`, envVars: [], requiresUserKey: false,
+        defaultModel: nativeDefault(native), supportsReasoning: native.supportsReasoning,
+    };
+}
+
 const MICHI_PROVIDERS: PiProviderInfo[] = [
     {
         id: "anthropic",
@@ -122,7 +147,7 @@ const MICHI_PROVIDERS: PiProviderInfo[] = [
         name: "OpenAI",
         apiKeyLabel: "OpenAI API key",
         envVars: ["OPENAI_API_KEY"],
-        defaultModel: "gpt-5.5",
+        defaultModel: nativeDefault(nativeProviders.find(p => p.id === "openai")!),
         // Undated OpenAI ids float within a release line; there is no
         // "newest GPT" alias, so discovery carries the newer releases instead.
         discovery: "openai",
@@ -207,25 +232,8 @@ const MICHI_PROVIDERS: PiProviderInfo[] = [
         supportsReasoning: true,
         keyUrl: "https://platform.moonshot.ai",
     },
-    {
-        id: "openai-chatgpt",
-        name: "ChatGPT (Pi login)",
-        apiKeyLabel: "Pi /login openai",
-        envVars: [],
-        defaultModel: "gpt-5.5",
-        upstreamProviderId: "openai",
-        supportsReasoning: true,
-        requiresUserKey: false,
-    },
-    {
-        id: "openai-codex",
-        name: "ChatGPT (Pi Codex legacy)",
-        apiKeyLabel: "Pi /login openai-codex",
-        envVars: [],
-        defaultModel: "gpt-6-astra",
-        supportsReasoning: true,
-        requiresUserKey: false,
-    },
+    subscription('openai-chatgpt'),
+    subscription('openai-codex'),
     {
         id: "zai",
         name: "Z.ai",
@@ -292,14 +300,6 @@ const MICHI_PROVIDERS: PiProviderInfo[] = [
     },
 ];
 
-// Settings, startup env bindings and persisted config all read synchronously.
-// The production build embeds just these rows. Source execution (Node 22.19+)
-// reads the same registry through the ESM bridge.
-declare const __MICHIBUNDLE__: boolean | undefined;
-declare const __MICHI_PI_NATIVE_PROVIDERS__: PiProviderInfo[];
-const nativeProviders: PiProviderInfo[] = typeof __MICHIBUNDLE__ !== "undefined" && __MICHIBUNDLE__
-    ? __MICHI_PI_NATIVE_PROVIDERS__
-    : require("./piNativeAi.mjs").describeNativeProviders();
 const michiIds = new Set(MICHI_PROVIDERS.map(provider => provider.id));
 const additionalProviders = nativeProviders.filter(provider => !michiIds.has(provider.id));
 export const PI_PROVIDERS: PiProviderInfo[] = [
@@ -449,12 +449,22 @@ export async function listPiModels(provider: string, userId?: string): Promise<P
     }
 
     const piMod = await loadPiAi();
-    const builtinModels = (piMod as any).getModels(getUpstreamProviderId(provider)) as Array<Record<string, any>>;
+    const builtinModels = piMod.getModels(getUpstreamProviderId(provider));
     const rawModels: Array<Record<string, any>> = provider === 'google'
         ? [geminiArgonModel(), ...builtinModels.filter((model) => model.id !== GEMINI_ARGON_ID)]
         : builtinModels;
+    if (piChatGptLogin(provider)) {
+        const preferences = await piLoginPreferences(provider, builtinModels);
+        const rows = new Map(builtinModels.map(model => [model.id, model]));
+        const ids = new Set([...(preferences?.preferred.keys() ?? []), ...rows.keys()]);
+        return Array.from(ids, id => {
+            const row = toPiModelInfo(piMod, rows.get(id), info.supportsReasoning);
+            const level = preferences?.thinking(id);
+            row.defaultReasoning = isReasoningLevel(level) && row.supportedReasoningLevels?.includes(level) ? level : undefined;
+            return row;
+        });
+    }
     const staticModels = rawModels.map((m) => toPiModelInfo(piMod, m, info.supportsReasoning));
-    if (piChatGptLogin(provider)) return staticModels;
     return mergeCatalogWithDiscovery(info, piMod, rawModels, staticModels);
 }
 
@@ -667,6 +677,15 @@ export async function resolveProviderModel(provider: string, requested?: string,
     // dynamic cache refreshes.
     if (provider === "openrouter" && requested) return requested;
 
+    if (piChatGptLogin(provider)) {
+        const models = (await loadPiAi()).getModels(getUpstreamProviderId(provider));
+        if (requested) {
+            if (models.some(model => model.id === requested)) return requested;
+            throw new Error(`Unknown ${provider} model: ${requested}`);
+        }
+        const preferences = await piLoginPreferences(provider, models);
+        return preferences?.preferred.keys().next().value ?? info.defaultModel;
+    }
     const models = await listPiModels(provider);
     if (requested && models.some((m) => m.model_id === requested)) return requested;
     // The static catalog lags a release, so an id it does not list may still be

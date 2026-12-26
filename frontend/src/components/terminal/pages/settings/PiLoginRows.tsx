@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { piLoginProvider } from 'michi-shared';
 import { isLocalConnectionId } from '../../../../config/backendConnections';
 import { useBackendScope } from '../../../../hooks/useBackendScope';
 import { getPiLogins, setPiLoginAccess, type AgentProviderInfo, type PiLoginProvider } from '../../../../services/api';
@@ -36,7 +37,7 @@ export function PiLoginRows({ providers, onChanged }: { providers: AgentProvider
       if (id !== 'openai-chatgpt' && id !== 'openai-codex') return null;
       const login = data[id];
       if (!login) return null;
-      const command = id === 'openai-chatgpt' ? '/login openai' : '/login openai-codex';
+      const command = `/login ${piLoginProvider(id)}`;
       return <SettingsRow key={id} label={label}
         description={login.signedIn ? (login.enabled ? 'Connected through Pi.' : 'Signed in to Pi. Connect to use this subscription.')
           : `Run ${command} in Pi on this computer, then check again.`}

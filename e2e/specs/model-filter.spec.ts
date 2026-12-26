@@ -41,7 +41,7 @@ async function installPiCatalog(page: Page, feature?: 'endpoint' | 'login') {
             provider: 'openrouter',
             providers: [
               ...(feature === 'login' ? [{
-                id: 'openai-codex', label: 'ChatGPT (Pi Codex legacy)', keyLabel: '', envVars: [],
+                id: 'openai-codex', label: 'Example subscription', keyLabel: '', envVars: [],
                 defaultModel: 'example', supportsReasoning: true, hasKey: connected, requiresUserKey: false,
               }] : []),
               ...(feature === 'endpoint' ? [{
@@ -169,7 +169,7 @@ test('a detected Pi login needs confirmation and can be disconnected locally', a
   const pane = await installPiCatalog(page, 'login');
   const connect = pane.getByRole('button', { name: 'Connect', exact: true });
   await connect.click();
-  const dialog = page.getByRole('dialog', { name: /Connect ChatGPT/ });
+  const dialog = page.getByRole('dialog', { name: /Connect Example subscription/ });
   await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect(pane.getByText('Connected through Pi.')).toBeVisible();
   await pane.getByRole('button', { name: 'Disconnect', exact: true }).click();

@@ -8,7 +8,7 @@
  * decision goes through the registry and capabilities; no runtime id is
  * compared here.
  */
-import { MULTI_MODEL_LIMITS, isCustomPiProvider, shortRuntimeLabel, type MultiModelModelPick, type ReadyModelOption, type ReadyModelsDto, type ReadyProviderOption, type ReadyRuntimeOption } from 'michi-shared';
+import { MULTI_MODEL_LIMITS, hasPrivatePiCatalog, shortRuntimeLabel, type MultiModelModelPick, type ReadyModelOption, type ReadyModelsDto, type ReadyProviderOption, type ReadyRuntimeOption } from 'michi-shared';
 import { MultiModelError } from '../../agents/multiModelTool';
 import { listRuntimes } from '../../agents/registry';
 import { withDeadline } from '../../agents/runtimeLifecycle';
@@ -307,7 +307,7 @@ export class ReadyModelsService {
 
   /** The full list, cache-first; a failing or slow list leaves [] (only the default can then be picked). */
   private async models(runtime: AgentRuntime, provider: string | undefined, providers: AgentProviderInfo[], ownerUserId?: string): Promise<ModelInfo[]> {
-    const cache = isCustomPiProvider(provider) ? null : this.deps.catalogCache;
+    const cache = hasPrivatePiCatalog(provider) ? null : this.deps.catalogCache;
     const cached = cache?.loadCatalog(runtime.id, provider);
     if (cached && cached.models.length > 0) return cached.models;
     if (!runtime.listModels) return [];

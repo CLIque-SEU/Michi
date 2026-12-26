@@ -638,7 +638,7 @@ export class PiSession implements AgentSession {
             ? this.ownerUserId ?? undefined
             : undefined;
         const deps = getRuntimeDeps();
-        const { provider, modelIds, endpoint, apiKey } = resolvePiRequestTarget(this.requestedProvider, this.requestedModel, ownerUserId);
+        const { provider, modelIds, endpoint, apiKey } = await resolvePiRequestTarget(this.requestedProvider, this.requestedModel, ownerUserId);
         if (!modelIds.length) throw new Error(`${provider} has no chat models`);
         const upstreamProvider = getUpstreamProviderId(provider);
 

@@ -141,8 +141,8 @@ describe('ModelPane Kiro sidecar title setting', () => {
 
   it('detects Pi sign-in, confirms before connecting, and disconnects without changing New chats', async () => {
     agentStatus = keyStatus();
-    agentStatus.providers.push(keyProvider({ id: 'openai-codex', label: 'ChatGPT (Pi Codex legacy)', requiresUserKey: false }),
-      keyProvider({ id: 'openai-chatgpt', label: 'ChatGPT (Pi login)', requiresUserKey: false }));
+    agentStatus.providers.push(keyProvider({ id: 'openai-codex', label: 'Example subscription', requiresUserKey: false }),
+      keyProvider({ id: 'openai-chatgpt', label: 'Another subscription', requiresUserKey: false }));
     let enabled = false;
     getPiLogins.mockImplementation(async () => ({
       'openai-codex': { signedIn: true, enabled }, 'openai-chatgpt': { signedIn: false, enabled: false },

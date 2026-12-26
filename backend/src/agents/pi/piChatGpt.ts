@@ -1,14 +1,9 @@
+import { piLoginProvider as piChatGptLogin } from 'michi-shared';
 import { getMichiConfigPaths } from '../../services/configPaths';
 import { readJsonConfig, updateJsonConfig } from '../../services/jsonConfigStore';
 import { isPersonalLocalBackend } from '../../services/remoteAccess';
 
-/** The CLI's modern login shares its SDK id with ordinary OpenAI API keys.
- * Michi keeps the two choices separate, including when both are configured. */
-export function piChatGptLogin(provider: string): 'openai' | 'openai-codex' | undefined {
-  if (provider === 'openai-chatgpt') return 'openai';
-  if (provider === 'openai-codex') return provider;
-  return undefined;
-}
+export { piChatGptLogin };
 
 const { configPath } = getMichiConfigPaths();
 
@@ -68,4 +63,29 @@ export async function piChatGptAccess(provider: string, signal?: AbortSignal): P
     signal?.throwIfAborted();
   }
   throw new Error(`ChatGPT login unavailable. Run pi and use /login ${login}.`);
+}
+
+/** Resolve the user's scope against trusted SDK models only. No extension or
+ * models.json entry can supply a destination for subscription credentials. */
+export async function piLoginPreferences(provider: string, models: readonly { id: string }[]) {
+  const login = piChatGptLogin(provider);
+  if (!login || !await hasPiChatGptLogin(provider)) return;
+  const { loadPiCodingAgent } = await import('./piSdkHarness');
+  const sdk = await loadPiCodingAgent();
+  const dir = sdk.getAgentDir();
+  const settings = sdk.SettingsManager.create(dir, dir, { projectTrusted: false });
+  const patterns = settings.getEnabledModels();
+  const preferred = new Map<string, string | undefined>();
+  if (Array.isArray(patterns) && patterns.every(pattern => typeof pattern === 'string')) {
+    const { scopedModels } = await sdk.resolveModelScopeWithDiagnostics(patterns, { getAvailable: () => models });
+    for (const { model, thinkingLevel } of scopedModels) preferred.set(model.id, thinkingLevel);
+  }
+  if (!preferred.size && settings.getDefaultProvider() === login) {
+    const id = settings.getDefaultModel();
+    if (models.some(model => model.id === id)) preferred.set(id, undefined);
+  }
+  return {
+    preferred,
+    thinking: (id: string) => preferred.get(id) ?? settings.getModelThinkingLevel(login, id) ?? settings.getDefaultThinkingLevel(),
+  };
 }

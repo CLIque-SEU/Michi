@@ -63,6 +63,18 @@ export function isCustomPiProvider(provider: unknown): boolean {
     && /^openai-compatible-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(provider));
 }
 
+/** The OpenAI API key and Pi subscription share a Pi provider but not a Michi credential slot. */
+export function piLoginProvider(id: unknown): 'openai' | 'openai-codex' | undefined {
+  if (id === 'openai-chatgpt') return 'openai';
+  if (id === 'openai-codex') return id;
+  return undefined;
+}
+
+/** Endpoint credentials and local Pi model preferences can change outside the picker. */
+export function hasPrivatePiCatalog(id: unknown): boolean {
+  return isCustomPiProvider(id) || !!piLoginProvider(id);
+}
+
 export interface CustomPiEndpointInput {
   /** ID edits a saved endpoint. Label alone creates one. Neither targets the legacy endpoint. */
   providerId?: string;

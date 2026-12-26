@@ -11,6 +11,7 @@ import { UNKNOWN_RUNTIME_DESCRIPTOR } from 'michi-runtime';
 
 // Must stay first: agentConfig would otherwise persist these fixtures to ~/.michi/config.json.
 import './isolatedConfigDir';
+import { getProviderInfo } from '../src/agents/pi/piProviders';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -683,7 +684,7 @@ describe('Michi assistant', () => {
     updateAssistantSettings({ runtimeId: 'pi' });
     const openai = updateAssistantSettings({ providerId: 'openai', modelId: null });
     assert.equal(openai.conversation.providerId, 'openai');
-    assert.equal(openai.conversation.modelId, 'gpt-5.5', 'not the global provider\'s model');
+    assert.equal(openai.conversation.modelId, getProviderInfo('openai')!.defaultModel, 'not the global provider\'s model');
     assert.equal(updateAssistantSettings({ providerId: 'deepseek', modelId: null }).conversation.modelId, 'deepseek-chat',
       'the provider\'s floating default, as everywhere else');
     const back = updateAssistantSettings({ providerId: 'anthropic' });

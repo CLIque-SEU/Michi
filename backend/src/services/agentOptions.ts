@@ -1,9 +1,9 @@
-import { isReasoningLevel, isCustomPiProvider, REASONING_LEVELS } from 'michi-shared';
+import { isReasoningLevel, isCustomPiProvider, piLoginProvider, REASONING_LEVELS } from 'michi-shared';
 import { readCustomPiEndpoint, withPiEndpoints } from './customPiEndpoint';
 import { getRuntime } from '../agents/registry';
 import { hasProviders, type AgentReasoning, type AgentRuntime } from '../agents/types';
 import { getModelReasoningOptions } from '../agents/modelReasoning';
-import { getProviderInfo, providerHasNoChatModels, selectDefaultModelId } from '../agents/pi/piProviders';
+import { getProviderInfo, providerHasNoChatModels, resolveProviderModel, selectDefaultModelId } from '../agents/pi/piProviders';
 import { getAgentConfig, resolveModel, resolveProvider, updateAgentConfig, updateAgentModelForRuntime, updateAgentReasoningForRuntime } from './agentConfig';
 import { isWebSearchFeatureEnabled, isWebSearchProviderId } from './searchProviders';
 import { notifyChatSettingChanged } from './chatSettingEvents';
@@ -169,7 +169,8 @@ export async function applyAgentOptions(body: Record<string, unknown>, userId?: 
   if (providerInfo && patch.provider !== undefined && modelToSet === undefined
     && patch.provider !== resolveProvider(effectiveRuntime, userId)) {
     modelToSet = isCustomPiProvider(providerInfo.id)
-      ? readCustomPiEndpoint(userId, providerInfo.id)?.modelId ?? '' : selectDefaultModelId(providerInfo);
+      ? readCustomPiEndpoint(userId, providerInfo.id)?.modelId ?? ''
+      : piLoginProvider(providerInfo.id) ? await resolveProviderModel(providerInfo.id) : selectDefaultModelId(providerInfo);
   }
   // Check only the id the client sent; the defaults filled in above come
   // from the provider. An id from another runtime's catalog would otherwise
