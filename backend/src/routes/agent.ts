@@ -483,14 +483,15 @@ export function setupAgentRoutes(opts?: AgentRouteOptions): Router {
 
   router.post("/agent/provider-key/verify", requireRequestAccess, async (req: Request, res: Response) => {
     const userId = req.user?.id as string | undefined;
-    const cfg = getAgentConfig(userId);
-    const active = getRuntime(req.body?.runtime === 'pi' || isCustomPiProvider(req.body?.provider) ? 'pi' : cfg.runtime);
-    if (!active || !hasProviders(active)) {
-      res.status(400).json({ ok: false, error: "Active runtime does not support key verification" });
+    const requested = typeof req.body?.runtime === 'string' ? req.body.runtime.trim() : '';
+    const runtimeId = isCustomPiProvider(req.body?.provider) ? 'pi' : requested || getAgentConfig(userId).runtime;
+    const runtime = getRuntime(runtimeId);
+    if (!runtime || !hasProviders(runtime)) {
+      res.status(400).json({ ok: false, error: 'Selected runtime does not support key verification' });
       return;
     }
     try {
-      const result = await active.verifyProviderKey(req.body ?? {}, userId);
+      const result = await runtime.verifyProviderKey(req.body ?? {}, userId);
       res.json(result);
     } catch (err) {
       res.status(400).json({ ok: false, error: (err as Error).message });

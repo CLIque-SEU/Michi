@@ -139,6 +139,15 @@ describe('Bedrock config routes in cloud mode', () => {
     assert.equal(readBedrock(), undefined);
   });
 
+  test('an unknown verification target does not send a key to the default runtime', async () => {
+    updateAgentConfig({ runtime: 'pi' });
+    const verify = await call('POST', '/agent/provider-key/verify', {
+      body: { runtime: 'missing', provider: 'deepseek', key: 'sk-test' },
+    });
+    assert.equal(verify.status, 400);
+    assert.deepEqual(verified, []);
+  });
+
   test('Pi settings can verify a key without switching the default runtime', async () => {
     updateAgentConfig({ runtime: 'other' });
     const verify = await call('POST', '/agent/provider-key/verify', {

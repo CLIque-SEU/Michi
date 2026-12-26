@@ -846,6 +846,8 @@ export interface VerifyProviderKeyResult {
  */
 export interface AgentRuntimeWithProviders extends AgentRuntime {
   listProviders(): Promise<AgentProviderInfo[]>;
+  /** Check readiness without making a model request. Omit for ordinary host-managed keys. */
+  hasProviderCredential?(provider: string, ownerUserId?: string): Promise<boolean>;
   verifyProviderKey(opts: VerifyProviderKeyOptions, ownerUserId?: string): Promise<VerifyProviderKeyResult>;
 }
 

@@ -26,6 +26,7 @@ import type {
 import type { AgentToolBridge } from "../toolBridge";
 import { chatNodeOf, chatOwner, isRunOwner, runIdOfOwner } from "../ownerMapping";
 import { isCustomPiProvider, OPENAI_COMPATIBLE_PROVIDER_ID, type PlanEntry } from "michi-shared";
+import { hasPiChatGptLogin, piChatGptLogin } from './piChatGpt';
 import { configuredPiProvider, resolvePiRequestTarget } from './piRequestTarget';
 import { PendingSessionAcquisitions, assertSessionReusable, sessionIdentity } from "../sessionAcquisition";
 import { PiSession, type PiSessionDeps } from "./PiSession";
@@ -478,6 +479,11 @@ export class PiRuntime implements AgentRuntimeWithProviders {
             modelLocked: p.modelLocked,
             ...(p.id === OPENAI_COMPATIBLE_PROVIDER_ID && { customEndpoint: {} }),
         }));
+    }
+
+    async hasProviderCredential(provider: string, ownerUserId?: string): Promise<boolean> {
+        if (piChatGptLogin(provider)) return hasPiChatGptLogin(provider);
+        return !!getRuntimeDeps().providerKeys.getProviderApiKey(provider, ownerUserId);
     }
 
     /**

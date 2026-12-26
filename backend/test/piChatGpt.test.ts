@@ -48,6 +48,16 @@ async function readiness(id: string) {
   return await evaluateProviderReadiness([provider], { keyPresence: { [id]: true }, resolveOperatorKey: () => 'wrong-key', hasAwsCredentials: false });
 }
 
+test('runtime credential checks use the authorized subscription independently of ordinary keys', async () => {
+  assert.equal(await runtime.hasProviderCredential(modern), true);
+  assert.equal(await runtime.hasProviderCredential(legacy), true);
+  save({});
+  assert.equal(await runtime.hasProviderCredential(modern), false);
+  assert.equal(await runtime.hasProviderCredential(legacy), false);
+  assert.equal(await runtime.hasProviderCredential('openai'), true);
+  assert.equal(await runtime.hasProviderCredential('deepseek'), false);
+});
+
 test('readiness uses only the matching Pi login, follows logout and never serializes credentials', async () => {
   for (const id of [modern, legacy]) {
     const status = await readiness(id);
