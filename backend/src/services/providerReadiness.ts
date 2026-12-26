@@ -17,6 +17,9 @@ export function evaluateProviderReadiness(
   options: ProviderReadinessOptions,
 ): ProviderReadiness {
   const hasUsableCredentials = (provider: AgentProviderInfo): boolean => {
+    // A cloud endpoint row persists after its key is cleared. Use the bound
+    // credential status, not the presence of the encrypted settings row.
+    if (provider.customEndpoint && provider.hasKey !== undefined) return provider.hasKey;
     if (providerUsesAwsCredentials(provider.id)) {
       return options.hasAwsCredentials;
     }

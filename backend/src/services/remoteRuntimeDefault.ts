@@ -1,4 +1,5 @@
 import { hasProviders, type AgentRuntime } from '../agents/types';
+import { withPiEndpoints } from './customPiEndpoint';
 import { evaluateProviderReadiness } from './providerReadiness';
 import { getProviderApiKey, listProviderKeyPresence } from './secrets';
 import { hasBedrockCredentials } from './bedrockCredentials';
@@ -16,7 +17,7 @@ export async function findRemoteRuntimeDefault(
       if (runtime.checkAvailability?.().available === false) continue;
       if (runtime.capabilities.apiKeys) {
         if (!hasProviders(runtime)) continue;
-        const providers = await runtime.listProviders();
+        const providers = withPiEndpoints(await runtime.listProviders());
         const readiness = evaluateProviderReadiness(providers, {
           keyPresence: listProviderKeyPresence(providers.map(provider => provider.id)),
           resolveOperatorKey: id => getProviderApiKey(id),

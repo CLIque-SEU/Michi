@@ -1,4 +1,4 @@
-import { OPENAI_COMPATIBLE_PROVIDER_ID } from 'michi-shared';
+import { isCustomPiProvider } from 'michi-shared';
 import { readCustomPiEndpoint } from '../../services/customPiEndpoint';
 import { getRuntimeDeps } from '../runtimeDeps';
 import { explicitPiApiKey, getModelAttemptIds, providerUsesAwsCredentials } from './piProviders';
@@ -14,12 +14,12 @@ export function resolvePiRequestTarget(requestedProvider?: string | null, reques
   const { agentConfig, providerKeys } = getRuntimeDeps();
   const configured = configuredPiProvider(ownerUserId);
   const provider = requestedProvider || configured;
-  const endpoint = provider === OPENAI_COMPATIBLE_PROVIDER_ID ? readCustomPiEndpoint(ownerUserId) : undefined;
+  const endpoint = isCustomPiProvider(provider) ? readCustomPiEndpoint(ownerUserId, provider) : undefined;
   // The saved model belongs to the saved provider. An explicitly chosen other
   // provider starts on its own model, including the custom URL's saved ID.
   const model = requestedModel || (provider === configured ? agentConfig.resolveModel('pi', ownerUserId) : undefined) || endpoint?.modelId;
   const modelIds = getModelAttemptIds(provider, model);
-  const apiKey = provider === OPENAI_COMPATIBLE_PROVIDER_ID ? endpoint?.apiKey || null
+  const apiKey = isCustomPiProvider(provider) ? endpoint?.apiKey || null
     : providerUsesAwsCredentials(provider) ? null : explicitPiApiKey(provider, providerKeys.getProviderApiKey(provider, ownerUserId));
   return { provider, modelIds, endpoint, apiKey };
 }

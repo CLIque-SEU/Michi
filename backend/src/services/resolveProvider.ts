@@ -10,6 +10,8 @@
  *   4. openrouter-free as final fallback (no key required)
  */
 
+import { isCustomPiProvider, OPENAI_COMPATIBLE_PROVIDER_ID } from 'michi-shared';
+import { readCustomPiEndpoint } from './customPiEndpoint';
 import { getProviderInfo, PI_PROVIDERS, OPENROUTER_FREE_PROVIDER_ID, providerHasNoChatModels } from "../agents/pi/piProviders";
 import { getProviderApiKey } from "./secrets";
 
@@ -30,7 +32,7 @@ export function resolveDefaultPiProvider(
   // key here snaps Settings back to DeepSeek (or whichever key is saved)
   // and the provider picker looks dead.
   const lastUsed = providerByRuntime?.pi;
-  if (lastUsed && isChatProvider(lastUsed)) {
+  if (lastUsed && isChatProvider(lastUsed, userId)) {
     return lastUsed;
   }
 
@@ -38,7 +40,7 @@ export function resolveDefaultPiProvider(
   if (
     globalProvider &&
     globalProvider !== OPENROUTER_FREE_PROVIDER_ID &&
-    isChatProvider(globalProvider) &&
+    isChatProvider(globalProvider, userId) &&
     getProviderApiKey(globalProvider, userId)
   ) {
     return globalProvider;
@@ -56,6 +58,7 @@ export function resolveDefaultPiProvider(
   return OPENROUTER_FREE_PROVIDER_ID;
 }
 
-function isChatProvider(id: string): boolean {
+function isChatProvider(id: string, userId?: string): boolean {
+  if (id !== OPENAI_COMPATIBLE_PROVIDER_ID && isCustomPiProvider(id)) return !!readCustomPiEndpoint(userId, id);
   return !!getProviderInfo(id) && !providerHasNoChatModels(id);
 }

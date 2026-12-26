@@ -15,6 +15,7 @@ import { getDb, closeDb } from '../src/services/db';
 import { chatOwner } from './helpers/owners';
 import { clearAllSessions, __resetRuntimeManager } from '../src/agents/sessionRegistry';
 import { registerRuntime } from '../src/agents/registry';
+import { findRemoteRuntimeDefault } from '../src/services/remoteRuntimeDefault';
 import { setupAgentRoutes } from '../src/routes/agent';
 import type { Request, Response } from 'express';
 import { normalizeAgentStatus } from 'michi-shared';
@@ -80,7 +81,7 @@ test('cloud catalog entries belong to the credential owner, URL and current key'
   closeDb();
 });
 
-test('the Settings routes enforce cloud URL write permission and return only owner-scoped endpoint data', async t => {
+function cloudRoutes(t: TestContext) {
   process.env.MICHI_CLOUD = '1';
   process.env.MICHI_REQUIRE_AUTH = 'true';
   process.env.MICHI_ADMIN_EMAILS = 'operator@example.test';
@@ -98,6 +99,11 @@ test('the Settings routes enforce cloud URL write permission and return only own
         json(value: unknown) { resolve({ status: this.statusCode, body: value }); } };
       router(req, res as unknown as Response, reject);
     });
+  return call;
+}
+
+test('the Settings routes enforce cloud URL write permission and return only owner-scoped endpoint data', async t => {
+  const call = cloudRoutes(t);
   for (const owner of ['member', 'operator']) {
     updateAgentConfig({ runtime: 'pi', provider: custom, providerByRuntime: { pi: custom } }, owner);
   }
@@ -121,6 +127,88 @@ test('the Settings routes enforce cloud URL write permission and return only own
   assert.equal(readCustomPiEndpoint('operator')?.apiKey, input.apiKey);
 });
 
+test('named endpoint management is independent of selection and owner scoped, including inactive Pi catalogs', async t => {
+  const call = cloudRoutes(t);
+  t.mock.method(global, 'fetch', async () => Response.json({ data: [] }));
+  const save = (body: unknown, owner = 'operator') => call('POST', '/agent/provider-endpoint', owner, body);
+  const select = (provider: string, owner = 'operator') => call('POST', '/agent/options', owner, { runtime: 'pi', provider });
+  const input = { label: 'Team', baseUrl: 'https://team.example/v1', modelId: 'team-model', apiKey: 'fixture-team' };
+  updateAgentConfig({ runtime: 'claude', providerByRuntime: { pi: custom }, modelByRuntime: { pi: 'original' } }, 'operator');
+  const created = await save(input);
+  assert.equal(created.status, 200);
+  const { providerId } = created.body;
+  assert.match(providerId, /^openai-compatible-.+/);
+  assert.equal(resolveProvider('pi', 'operator'), custom);
+  assert.equal(resolveModel('pi', 'operator'), 'original');
+  const catalog = async (owner: string) => (await call('GET', '/agent/runtime-catalog', owner, undefined, { runtime: 'pi', provider: custom })).body;
+  const operator = await catalog('operator');
+  assert.ok(!JSON.stringify(operator).includes(input.apiKey));
+  const row = operator.providers.find((p: { id: string }) => p.id === providerId);
+  assert.equal(row.label, 'Team');
+  assert.equal(row.customEndpoint.modelId, 'team-model');
+  assert.equal(row.customEndpoint.canAdd, true);
+  assert.equal(row.hasKey, true);
+  const member = await catalog('member');
+  assert.ok(!JSON.stringify(member).includes(providerId));
+  assert.equal(member.providers.find((p: { id: string }) => p.id === custom).customEndpoint.canAdd, false);
+  assert.equal((await save(input, 'member')).status, 403);
+  assert.equal((await save({ ...input, label: ' ' })).status, 400);
+  assert.equal((await save({ ...input, baseUrl: 'https://127.0.0.1/v1' })).status, 400);
+  assert.equal((await save({ ...input, providerId, baseUrl: 'https://new.example/v1' }, 'member')).status, 403);
+  assert.deepEqual(await listPiModels(providerId, 'member'), []);
+  assert.equal((await select(providerId, 'member')).status, 400);
+  assert.equal((await select(providerId)).status, 200);
+  assert.equal(resolveProvider('pi', 'operator'), providerId);
+  assert.equal(resolveModel('pi', 'operator'), 'team-model');
+  const other = await save({ ...input, label: 'Other', modelId: 'other-model', apiKey: 'fixture-other' });
+  assert.equal(resolveModel('pi', 'operator'), 'team-model');
+  assert.equal((await select(other.body.providerId)).status, 200);
+  assert.equal(resolveModel('pi', 'operator'), 'other-model');
+  assert.equal((await select(providerId)).status, 200);
+  assert.equal(resolveModel('pi', 'operator'), 'team-model');
+  assert.equal((await save({ ...input, providerId, label: 'Renamed', apiKey: undefined })).status, 200);
+  assert.equal((await call('POST', '/agent/provider-key', 'operator', { provider: providerId, key: 'unbound' })).status, 400);
+  assert.equal((await call('DELETE', `/agent/provider-key/${providerId}`, 'operator')).status, 400);
+  assert.equal((await save({ ...input, providerId: 'openai' })).status, 400);
+  assert.equal((await save({ ...input, providerId, baseUrl: 'https://other.example/v1', apiKey: undefined })).status, 400);
+  assert.equal(readCustomPiEndpoint('operator', providerId)?.apiKey, input.apiKey);
+  assert.equal(readCustomPiEndpoint('member', providerId), undefined);
+  assert.equal((await save({ ...input, label: 'Renamed', providerId, apiKey: null })).status, 200);
+  const status = normalizeAgentStatus((await call('GET', '/agent/status', 'operator')).body);
+  const edited = status.providers?.find(p => p.id === providerId);
+  assert.equal(edited?.label, 'Renamed');
+  assert.equal(edited?.hasKey, false);
+  assert.equal(readCustomPiEndpoint('operator', other.body.providerId)?.apiKey, 'fixture-other');
+  assert.equal(edited?.customEndpoint?.modelId, input.modelId);
+  assert.equal(resolveProvider('pi', 'operator'), providerId);
+});
+
+test('remote startup recognizes Pi with only a named endpoint credential', async t => {
+  t.mock.method(require('../src/services/bedrockCredentials'), 'hasBedrockCredentials', () => false);
+  const pi = new PiRuntime({ spawnBranches: async () => [], saveContext: () => { throw new Error(); }, updateContext: () => { throw new Error(); } });
+  const old = readCustomPiEndpoint();
+  if (old) writeCustomPiEndpoint({ baseUrl: old.baseUrl, modelId: '', apiKey: null });
+  assert.equal(await findRemoteRuntimeDefault([pi], 'pi'), undefined);
+  writeCustomPiEndpoint({ label: 'Only', baseUrl: 'https://only.example/v1', modelId: '', apiKey: 'fixture-only' });
+  assert.equal(await findRemoteRuntimeDefault([pi], 'pi'), pi);
+});
+
+test('desktop named endpoints isolate keys even at the same URL and ignore the legacy environment', () => {
+  const baseUrl = 'https://shared.example/v1';
+  process.env.OPENAI_COMPATIBLE_BASE_URL = baseUrl;
+  process.env.OPENAI_COMPATIBLE_API_KEY = 'legacy-env';
+  const input = { baseUrl, modelId: '', label: 'One' };
+  assert.throws(() => writeCustomPiEndpoint(input), /API key/);
+  const first = writeCustomPiEndpoint({ ...input, apiKey: 'first' }).providerId;
+  const second = writeCustomPiEndpoint({ ...input, label: 'Two', apiKey: 'second' }).providerId;
+  assert.notEqual(first, second);
+  assert.throws(() => writeCustomPiEndpoint({ ...input, providerId: first, baseUrl: 'https://new.example' }), /API key/);
+  writeCustomPiEndpoint({ ...input, providerId: first, label: 'Renamed' });
+  assert.equal(readCustomPiEndpoint(undefined, first)?.apiKey, 'first');
+  assert.equal(readCustomPiEndpoint(undefined, second)?.apiKey, 'second');
+  assert.equal(readCustomPiEndpoint()?.apiKey, 'legacy-env');
+});
+
 function chatResponse(model: string) {
   const chunk = { id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 1, model };
   return [
@@ -129,13 +217,15 @@ function chatResponse(model: string) {
   ].map(value => `data: ${JSON.stringify(value)}\n\n`).join('') + 'data: [DONE]\n\n';
 }
 
-async function exerciseSdk(t: TestContext, baseUrl: string) {
+async function exerciseSdk(t: TestContext, baseUrl: string, named = false) {
   const model = 'tenant/unlisted';
-  updateAgentConfig({ runtime: 'pi', provider: custom, providerByRuntime: { pi: custom } });
-  saveSelectedPiEndpoint({ baseUrl, modelId: model, apiKey: 'fixture-bound-key' }, 'pi');
+  const provider = named ? writeCustomPiEndpoint({ baseUrl, modelId: model, label: 'Loopback', apiKey: 'fixture-bound-key' }).providerId : custom;
+  updateAgentConfig({ runtime: 'pi', provider, providerByRuntime: { pi: provider } });
+  saveSelectedPiEndpoint({ providerId: provider, baseUrl, modelId: model, apiKey: 'fixture-bound-key' }, 'pi');
   loadAgentConfig();
   assert.equal(resolveModel('pi'), model);
-  assert.deepEqual((await listPiModels(custom)).map(m => m.model_id), [model]);
+  assert.equal(resolveProvider('pi'), provider);
+  assert.deepEqual((await listPiModels(provider)).map(m => m.model_id), [model]);
   const cwd = process.env.MICHI_DATA_DIR!;
   configureRuntimeDeps({ dataDir: cwd, historyStore: {
     getNode: () => null, listMessages: () => [], getWorkspace: () => null, getWorkspaceInstructions: () => null,
@@ -144,7 +234,7 @@ async function exerciseSdk(t: TestContext, baseUrl: string) {
   const runtime = new PiRuntime({ spawnBranches: async () => [], saveContext: () => { throw new Error('Unexpected tool'); },
     updateContext: () => { throw new Error('Unexpected tool'); } });
   t.after(async () => { await runtime.shutdown(); clearAllSessions(); __resetRuntimeDeps(); });
-  const options = { cwd, sessionId: 'endpoint-fixture', owner: chatOwner('endpoint-fixture'), provider: custom,
+  const options = { cwd, sessionId: 'endpoint-fixture', owner: chatOwner('endpoint-fixture'), provider,
     model, enableFollowUps: false, toolProfile: { restricted: true, allowedToolNames: [] } };
   for (const restoring of [false, true]) {
     const session = restoring ? await runtime.loadSession(options) : await runtime.newSession(options);
@@ -157,7 +247,7 @@ async function exerciseSdk(t: TestContext, baseUrl: string) {
   // runtime is active and its global provider field belongs to that runtime.
   updateAgentConfig({ runtime: 'claude', provider: 'anthropic' });
   assert.deepEqual((await runtime.completeStructured({ system: 'Return JSON.', prompt: 'Ping', schema: {} })).value, { reply: 'pong' });
-  assert.equal((await runtime.verifyProviderKey({ provider: custom })).ok, true);
+  assert.equal((await runtime.verifyProviderKey({ provider, key: 'ignore-this-unbound-key' })).ok, true);
 }
 
 test('the SDK sends and restores chats, completes JSON and verifies a manual model with a mock HTTP transport', async t => {
@@ -189,7 +279,7 @@ test('a loopback HTTP endpoint with no /models serves the actual SDK chat, resum
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
-  await exerciseSdk(t, `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`);
+  await exerciseSdk(t, `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, true);
   assert.deepEqual(requests, [
     { path: '/v1/models', auth: 'Bearer fixture-bound-key', model: undefined },
     ...Array(4).fill({ path: '/v1/chat/completions', auth: 'Bearer fixture-bound-key', model: 'tenant/unlisted' }),

@@ -1,5 +1,5 @@
-import { isReasoningLevel, OPENAI_COMPATIBLE_PROVIDER_ID, REASONING_LEVELS } from 'michi-shared';
-import { readCustomPiEndpoint } from './customPiEndpoint';
+import { isReasoningLevel, isCustomPiProvider, REASONING_LEVELS } from 'michi-shared';
+import { readCustomPiEndpoint, withPiEndpoints } from './customPiEndpoint';
 import { getRuntime } from '../agents/registry';
 import { hasProviders, type AgentReasoning, type AgentRuntime } from '../agents/types';
 import { getModelReasoningOptions } from '../agents/modelReasoning';
@@ -140,7 +140,7 @@ export async function applyAgentOptions(body: Record<string, unknown>, userId?: 
   // A provider this runtime lists (an agent can name any): a runtime without providers ignores it, as before.
   if (body.provider !== undefined && runtimeForModel?.capabilities.providerModels && hasProviders(runtimeForModel)) {
     try {
-      if (!(await runtimeForModel.listProviders()).some(provider => provider.id === patch.provider)) {
+      if (!withPiEndpoints(await runtimeForModel.listProviders(), userId).some(provider => provider.id === patch.provider)) {
         return { status: 400, body: { ok: false, error: 'Choose an available provider for this runtime' } };
       }
     } catch {
@@ -168,8 +168,8 @@ export async function applyAgentOptions(body: Record<string, unknown>, userId?: 
   }
   if (providerInfo && patch.provider !== undefined && modelToSet === undefined
     && patch.provider !== resolveProvider(effectiveRuntime, userId)) {
-    modelToSet = providerInfo.id === OPENAI_COMPATIBLE_PROVIDER_ID
-      ? readCustomPiEndpoint(userId)?.modelId ?? '' : selectDefaultModelId(providerInfo);
+    modelToSet = isCustomPiProvider(providerInfo.id)
+      ? readCustomPiEndpoint(userId, providerInfo.id)?.modelId ?? '' : selectDefaultModelId(providerInfo);
   }
   // Check only the id the client sent; the defaults filled in above come
   // from the provider. An id from another runtime's catalog would otherwise
@@ -178,7 +178,7 @@ export async function applyAgentOptions(body: Record<string, unknown>, userId?: 
   if (requestedModel !== undefined && runtimeForModel?.capabilities.models) {
     const scopedProvider = runtimeForModel.capabilities.providerModels ? providerForModel : undefined;
     try {
-      if (scopedProvider !== OPENAI_COMPATIBLE_PROVIDER_ID && !await isModelListed(runtimeForModel, requestedModel, scopedProvider)) {
+      if (!isCustomPiProvider(scopedProvider) && !await isModelListed(runtimeForModel, requestedModel, scopedProvider)) {
         return { status: 400, body: { ok: false, error: `This model is not available for ${runtimeForModel.label}.` } };
       }
     } catch {

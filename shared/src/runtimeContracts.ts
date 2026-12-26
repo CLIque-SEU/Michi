@@ -57,7 +57,16 @@ export interface AgentCapabilities {
 
 export const OPENAI_COMPATIBLE_PROVIDER_ID = 'openai-compatible';
 
+/** Recognize the endpoint namespace, not whether an owner has configured it. */
+export function isCustomPiProvider(provider: unknown): boolean {
+  return provider === OPENAI_COMPATIBLE_PROVIDER_ID || (typeof provider === 'string'
+    && /^openai-compatible-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(provider));
+}
+
 export interface CustomPiEndpointInput {
+  /** ID edits a saved endpoint. Label alone creates one. Neither targets the legacy endpoint. */
+  providerId?: string;
+  label?: string;
   baseUrl: string;
   modelId: string;
   /** Omit to retain the credential bound to this URL. Null clears it. */
@@ -78,7 +87,7 @@ export interface AgentProviderInfo extends ModelReasoningCapabilities {
   /** False when this catalog lists the provider but it has no chat models. */
   hasChatModels?: boolean;
   /** Catalogs carry only the marker. The caller's status includes the settings. */
-  customEndpoint?: { baseUrl?: string; urlEditable?: boolean; keyFromEnv?: boolean };
+  customEndpoint?: { baseUrl?: string; modelId?: string; canAdd?: boolean; urlEditable?: boolean; keyFromEnv?: boolean };
 }
 
 /**
@@ -310,6 +319,7 @@ function provider(value: unknown): AgentProviderInfo | undefined {
     ...(endpoint ? { customEndpoint: {
       ...optional('baseUrl', endpoint.baseUrl, string), ...optional('urlEditable', endpoint.urlEditable, boolean),
       ...optional('keyFromEnv', endpoint.keyFromEnv, boolean),
+      ...optional('modelId', endpoint.modelId, string), ...optional('canAdd', endpoint.canAdd, boolean),
     } } : {}),
   };
 }

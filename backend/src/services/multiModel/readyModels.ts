@@ -8,7 +8,7 @@
  * decision goes through the registry and capabilities; no runtime id is
  * compared here.
  */
-import { MULTI_MODEL_LIMITS, OPENAI_COMPATIBLE_PROVIDER_ID, shortRuntimeLabel, type MultiModelModelPick, type ReadyModelOption, type ReadyModelsDto, type ReadyProviderOption, type ReadyRuntimeOption } from 'michi-shared';
+import { MULTI_MODEL_LIMITS, isCustomPiProvider, shortRuntimeLabel, type MultiModelModelPick, type ReadyModelOption, type ReadyModelsDto, type ReadyProviderOption, type ReadyRuntimeOption } from 'michi-shared';
 import { MultiModelError } from '../../agents/multiModelTool';
 import { listRuntimes } from '../../agents/registry';
 import { withDeadline } from '../../agents/runtimeLifecycle';
@@ -18,6 +18,7 @@ import { resolveModel, resolveProvider, resolveReasoning } from '../agentConfig'
 import { providerHasNoChatModels } from '../../agents/pi/piProviders';
 import { hasBedrockCredentials } from '../bedrockCredentials';
 import { log } from '../logger';
+import { withPiEndpoints } from '../customPiEndpoint';
 import { evaluateProviderReadiness } from '../providerReadiness';
 import { getProviderApiKey, listProviderKeyPresence } from '../secrets';
 import { listUserProviderKeys } from '../userKeys';
@@ -48,9 +49,6 @@ function defaultReadyProviders(providers: readonly AgentProviderInfo[], userId: 
   const keyPresence: Record<string, boolean> = userId
     ? Object.fromEntries(listUserProviderKeys(userId).map((row) => [row.provider, true]))
     : listProviderKeyPresence(providers.map((provider) => provider.id));
-  if (userId && providers.some(provider => provider.customEndpoint)) {
-    keyPresence[OPENAI_COMPATIBLE_PROVIDER_ID] = !!getProviderApiKey(OPENAI_COMPATIBLE_PROVIDER_ID, userId);
-  }
   return evaluateProviderReadiness(providers, {
     keyPresence,
     resolveOperatorKey: (providerId) => getProviderApiKey(providerId, userId),
@@ -279,7 +277,7 @@ export class ReadyModelsService {
       };
     }
     const all = await runtime.listProviders();
-    const ready = this.readyProviders(all, userId).slice(0, MAX_PROVIDERS);
+    const ready = this.readyProviders(withPiEndpoints(all, userId), userId).slice(0, MAX_PROVIDERS);
     if (ready.length === 0) return null;
     const configuredProvider = resolveProvider(runtime.id, userId);
     const defaultProvider = ready.find((provider) => provider.id === configuredProvider) ?? ready[0];
@@ -309,7 +307,7 @@ export class ReadyModelsService {
 
   /** The full list, cache-first; a failing or slow list leaves [] (only the default can then be picked). */
   private async models(runtime: AgentRuntime, provider: string | undefined, providers: AgentProviderInfo[], ownerUserId?: string): Promise<ModelInfo[]> {
-    const cache = provider === OPENAI_COMPATIBLE_PROVIDER_ID ? null : this.deps.catalogCache;
+    const cache = isCustomPiProvider(provider) ? null : this.deps.catalogCache;
     const cached = cache?.loadCatalog(runtime.id, provider);
     if (cached && cached.models.length > 0) return cached.models;
     if (!runtime.listModels) return [];

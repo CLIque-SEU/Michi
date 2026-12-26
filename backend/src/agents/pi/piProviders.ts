@@ -10,7 +10,7 @@ import {
 import { cachedPiCatalog, discoverPiCatalog, type PiCatalogModel } from "./piRemoteCatalog";
 import { getProviderApiKey } from "../../services/secrets";
 import type { PiModelInfo } from "./piModelTypes";
-import { OPENAI_COMPATIBLE_PROVIDER_ID, imageInputOf, isReasoningLevel, type ModelReasoningCapabilities } from 'michi-shared';
+import { isCustomPiProvider, OPENAI_COMPATIBLE_PROVIDER_ID, imageInputOf, isReasoningLevel, type ModelReasoningCapabilities } from 'michi-shared';
 import { createHash } from 'node:crypto';
 import { readCustomPiEndpoint, type PiEndpoint } from '../../services/customPiEndpoint';
 import { customEndpointFetch } from './customEndpointFetch';
@@ -298,6 +298,9 @@ export function listProviderInfos(): PiProviderInfo[] {
 }
 
 export function getProviderInfo(provider: string): PiProviderInfo | undefined {
+    if (provider !== OPENAI_COMPATIBLE_PROVIDER_ID && isCustomPiProvider(provider)) {
+        return { ...getProviderInfo(OPENAI_COMPATIBLE_PROVIDER_ID)!, id: provider };
+    }
     return PI_PROVIDERS.find((p) => p.id === provider);
 }
 
@@ -380,8 +383,8 @@ export async function listPiModels(provider: string, userId?: string): Promise<P
         throw new Error(`Unsupported provider: ${provider}`);
     }
     const info = getProviderInfo(provider)!;
-    if (provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
-        const endpoint = readCustomPiEndpoint(userId);
+    if (isCustomPiProvider(provider)) {
+        const endpoint = readCustomPiEndpoint(userId, provider);
         if (!endpoint) return [];
         const ids = new Map<string, LiveProviderModel>();
         if (endpoint.modelId) ids.set(endpoint.modelId, { id: endpoint.modelId });
@@ -532,7 +535,7 @@ function publishedPiCatalog(upstreamProvider: string): Promise<PiCatalogModel[] 
  * OpenRouter's own live catalog (openrouterModels.ts) already covers it.
  */
 async function publishedPiModels(info: PiProviderInfo): Promise<PiCatalogModel[]> {
-    if (info.id === OPENAI_COMPATIBLE_PROVIDER_ID || getUpstreamProviderId(info.id) === "openrouter") return [];
+    if (isCustomPiProvider(info.id) || getUpstreamProviderId(info.id) === "openrouter") return [];
     return (await publishedPiCatalog(getUpstreamProviderId(info.id))) ?? [];
 }
 
@@ -631,7 +634,7 @@ export async function resolveProviderModel(provider: string, requested?: string,
     }
     if (providerHasNoChatModels(provider)) throw new Error(`${info.name} has no chat models`);
     if (info.modelLocked) return info.defaultModel;
-    if (provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
+    if (isCustomPiProvider(provider)) {
         const model = requested || endpoint?.modelId;
         if (!model) throw new Error('Enter the endpoint model ID in Settings.');
         return model;
@@ -759,7 +762,7 @@ export async function resolvePiModel(provider: string, modelId: string, endpoint
     const info = getProviderInfo(provider);
     if (!info) throw new Error(`Unsupported provider: ${provider}`);
     if (providerHasNoChatModels(provider)) throw new Error(`${info.name} has no chat models`);
-    if (provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
+    if (isCustomPiProvider(provider)) {
         if (!endpoint) throw new Error('Set the OpenAI-compatible endpoint in Settings.');
         const id = modelId || endpoint.modelId;
         if (!id) throw new Error('Enter the endpoint model ID in Settings.');

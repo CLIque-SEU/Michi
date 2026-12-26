@@ -31,8 +31,8 @@ import {
 import { isOwnerScopedAccess, requestOwnerUserId } from "../services/accessPolicy";
 import { isAdminRequest, requireAdmin } from "./middleware/admin";
 import { requireRequestAccess } from './middleware/sessionAccess';
-import { OPENAI_COMPATIBLE_PROVIDER_ID, type AgentProviderInfo } from 'michi-shared';
-import { readCustomPiEndpoint } from '../services/customPiEndpoint';
+import { isCustomPiProvider, type AgentProviderInfo } from 'michi-shared';
+import { endpointTarget, readCustomPiEndpoint, withPiEndpoints, writeCustomPiEndpoint } from '../services/customPiEndpoint';
 import { isWebSearchFeatureEnabled, isWebSearchProviderId } from "../services/searchProviders";
 import {
   clearWebSearchApiKey,
@@ -102,11 +102,7 @@ function providerReadinessForRequest(list: AgentProviderInfo[], req: Request) {
   const presence: Record<string, boolean> = userId
     ? Object.fromEntries(listUserProviderKeys(userId).map(row => [row.provider, true]))
     : listProviderKeyPresence(list.map(provider => provider.id));
-  const endpoint = list.some(provider => provider.customEndpoint) ? readCustomPiEndpoint(userId) : null;
-  if (endpoint) presence[OPENAI_COMPATIBLE_PROVIDER_ID] = !!endpoint.apiKey;
-  const providers = list.map(provider => provider.customEndpoint ? { ...provider, defaultModel: endpoint?.modelId ?? '',
-    customEndpoint: { baseUrl: endpoint?.baseUrl ?? '', urlEditable: !endpoint?.urlFromEnv && (!isOwnerScopedAccess() || isAdminRequest(req)),
-      keyFromEnv: !!endpoint?.keyFromEnv } } : provider);
+  const providers = withPiEndpoints(list, userId, !isOwnerScopedAccess() || isAdminRequest(req));
   return evaluateProviderReadiness(providers, { keyPresence: presence,
     resolveOperatorKey: provider => getProviderApiKey(provider, userId), hasAwsCredentials: hasBedrockCredentials() });
 }
@@ -288,7 +284,7 @@ export function setupAgentRoutes(opts?: AgentRouteOptions): Router {
       ? typeof req.query.provider === "string" ? req.query.provider : resolveProvider(runtimeId, req.user?.id)
       : undefined;
     const refresh = req.query.refresh === "1";
-    const cache = provider === OPENAI_COMPATIBLE_PROVIDER_ID ? null : catalogCache;
+    const cache = isCustomPiProvider(provider) ? null : catalogCache;
 
     // Cache-first: return cached catalog immediately when available.
     const cached = refresh ? null : cache?.loadCatalog(runtimeId, provider);
@@ -342,7 +338,7 @@ export function setupAgentRoutes(opts?: AgentRouteOptions): Router {
     // first reported model and write it back so disk self-heals. Moved
     // here from /agent/status so /agent/status can stay sync-fast.
     let sanitizedModel: string | null = null;
-    if (active.capabilities.models && provider === effectiveProvider && provider !== OPENAI_COMPATIBLE_PROVIDER_ID) {
+    if (active.capabilities.models && provider === effectiveProvider && !isCustomPiProvider(provider)) {
       sanitizedModel = chooseSanitizedModel(
         models,
         resolveModel(cfg.runtime, userId),
@@ -355,18 +351,25 @@ export function setupAgentRoutes(opts?: AgentRouteOptions): Router {
 
   router.post('/agent/provider-endpoint', requireRequestAccess, (req, res) => {
     const owner = requestOwnerUserId(req);
-    const cfg = getAgentConfig(owner);
-    if (!getRuntime(cfg.runtime)?.capabilities.providerModels || resolveProvider(cfg.runtime, owner) !== OPENAI_COMPATIBLE_PROVIDER_ID) {
-      res.status(409).json({ ok: false, error: 'Select OpenAI-compatible in New chats before saving.' });
+    if (!getRuntime('pi')?.capabilities.providerModels) {
+      res.status(409).json({ ok: false, error: 'Pi is not enabled.' });
       return;
     }
     try {
-      if (isOwnerScopedAccess() && !isAdminRequest(req) && req.body?.baseUrl !== readCustomPiEndpoint(owner)?.baseUrl) {
+      const input = req.body ?? {};
+      const target = endpointTarget(input);
+      if (isOwnerScopedAccess() && !isAdminRequest(req) && (!target || input.baseUrl !== readCustomPiEndpoint(owner, target)?.baseUrl)) {
         res.status(403).json({ ok: false, error: 'Only a cloud administrator can change the endpoint URL.' });
         return;
       }
-      saveSelectedPiEndpoint(req.body ?? {}, cfg.runtime, owner);
-      res.json({ ok: true });
+      // Editing a different endpoint must not change the selected Pi model.
+      if (target && target === resolveProvider('pi', owner)) {
+        saveSelectedPiEndpoint(input, 'pi', owner);
+        res.json({ ok: true, providerId: target });
+      } else {
+        const { providerId } = writeCustomPiEndpoint(input, owner);
+        res.json({ ok: true, providerId });
+      }
     } catch (error) {
       res.status(400).json({ ok: false, error: (error as Error).message });
     }
@@ -375,7 +378,7 @@ export function setupAgentRoutes(opts?: AgentRouteOptions): Router {
   router.post("/agent/provider-key", (req: Request, res: Response) => {
     const provider = typeof req.body?.provider === "string" ? req.body.provider.trim() : "";
     const key = typeof req.body?.key === "string" ? req.body.key.trim() : "";
-    if (provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
+    if (isCustomPiProvider(provider)) {
       res.status(400).json({ ok: false, error: 'Save the key with its Base URL in Settings.' });
       return;
     }
@@ -397,7 +400,7 @@ export function setupAgentRoutes(opts?: AgentRouteOptions): Router {
   });
 
   router.delete("/agent/provider-key/:provider", (req: Request<{ provider: string }>, res: Response) => {
-    if (req.params.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
+    if (isCustomPiProvider(req.params.provider)) {
       res.status(400).json({ ok: false, error: 'Manage this endpoint in Settings.' });
       return;
     }
@@ -451,7 +454,7 @@ export function setupAgentRoutes(opts?: AgentRouteOptions): Router {
   router.post("/agent/provider-key/verify", requireRequestAccess, async (req: Request, res: Response) => {
     const userId = req.user?.id as string | undefined;
     const cfg = getAgentConfig(userId);
-    const active = getRuntime(cfg.runtime);
+    const active = getRuntime(isCustomPiProvider(req.body?.provider) ? 'pi' : cfg.runtime);
     if (!active || !hasProviders(active)) {
       res.status(400).json({ ok: false, error: "Active runtime does not support key verification" });
       return;

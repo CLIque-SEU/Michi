@@ -25,7 +25,7 @@ import type {
 } from "../types";
 import type { AgentToolBridge } from "../toolBridge";
 import { chatNodeOf, chatOwner, isRunOwner, runIdOfOwner } from "../ownerMapping";
-import { OPENAI_COMPATIBLE_PROVIDER_ID, type PlanEntry } from "michi-shared";
+import { isCustomPiProvider, OPENAI_COMPATIBLE_PROVIDER_ID, type PlanEntry } from "michi-shared";
 import { configuredPiProvider, resolvePiRequestTarget } from './piRequestTarget';
 import { PendingSessionAcquisitions, assertSessionReusable, sessionIdentity } from "../sessionAcquisition";
 import { PiSession, type PiSessionDeps } from "./PiSession";
@@ -486,7 +486,7 @@ export class PiRuntime implements AgentRuntimeWithProviders {
      */
     async verifyProviderKey(body: VerifyProviderKeyOptions, ownerUserId?: string): Promise<VerifyProviderKeyResult> {
         const { provider, modelIds: [model], endpoint, apiKey } = resolvePiRequestTarget(body.provider, body.model, ownerUserId);
-        const key = provider === OPENAI_COMPATIBLE_PROVIDER_ID ? apiKey : body.key ?? apiKey;
+        const key = isCustomPiProvider(provider) ? apiKey : body.key ?? apiKey;
         return verifyPiProviderKey({ provider, endpoint, key: key ?? undefined, model });
     }
 
