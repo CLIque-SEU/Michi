@@ -83,3 +83,11 @@ test('preview reads resolve a unique trailing path from git tracked and unignore
   await assertSuffixResolution(read);
   assert.equal((await read('onlyIgnored.ts')).status, 404);
 });
+
+test('an incomplete directory walk cannot establish a unique suffix', async (t) => {
+  const root = fixture(t, 'artifact-suffix-depth-');
+  write(root, `${'deep/'.repeat(13)}runtimeCopy.ts`, 'other');
+  const read = await serve(t, root);
+  assert.equal((await read('runtimeCopy.ts')).status, 404);
+  assert.equal((await read('frontend/src/settings/metaAgent/runtimeCopy.ts')).status, 200);
+});

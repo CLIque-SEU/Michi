@@ -163,21 +163,22 @@ async function listWorkspaceFilesForSuffix(root: string): Promise<string[]> {
   } catch { /* not a git work tree, or git is unavailable */ }
   const files: string[] = [];
   let seen = 0;
-  const walk = async (dir: string, rel: string, depth: number): Promise<void> => {
-    if (depth > SUFFIX_WALK_MAX_DEPTH) return;
+  const walk = async (dir: string, rel: string, depth: number): Promise<boolean> => {
+    if (depth > SUFFIX_WALK_MAX_DEPTH) return false;
     let entries: fs.Dirent[];
-    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
+    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return false; }
     for (const entry of entries) {
-      if (++seen > SUFFIX_WALK_MAX_ENTRIES) return;
+      if (++seen > SUFFIX_WALK_MAX_ENTRIES) return false;
       const childRel = rel ? `${rel}/${entry.name}` : entry.name;
       if (entry.isFile()) files.push(childRel);
       else if (entry.isDirectory() && !entry.name.startsWith('.') && !SUFFIX_WALK_SKIP_DIRS.has(entry.name)) {
-        await walk(path.join(dir, entry.name), childRel, depth + 1);
+        if (!await walk(path.join(dir, entry.name), childRel, depth + 1)) return false;
       }
     }
+    return true;
   };
-  await walk(root, '', 0);
-  return files;
+  // A partial listing cannot prove a suffix is unique.
+  return await walk(root, '', 0) ? files : [];
 }
 
 /**
