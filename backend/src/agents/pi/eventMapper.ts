@@ -353,6 +353,7 @@ export function* mapAgentEvent(event: any, ctx: MapperContext): Iterable<Normali
 
         // The run clock is set by prompt(); message content arrives in updates/end.
         case "agent_start":
+        case "agent_settled": // SDK cleanup; agent_end already owns turn completion.
         case "message_start":
             return;
 

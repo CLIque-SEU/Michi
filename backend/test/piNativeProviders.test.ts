@@ -125,7 +125,8 @@ test('a restored native provider and model verify and stream with the account ke
   process.env.MICHI_CLOUD = '1';
   process.env.MICHI_ENCRYPTION_KEY = Buffer.alloc(32, 1).toString('base64');
   const id = 'qwen-token-plan-individual';
-  const model = 'deepseek-v4-pro'; // Second SDK entry: a restored pin must win.
+  const catalog = (await importSdk()).builtinModels().getModels(id);
+  const { id: model, baseUrl } = catalog[1]; // A restored pin must beat the first SDK entry.
   process.env.QWEN_TOKEN_PLAN_API_KEY = 'operator-test-key';
   storeProviderApiKey(id, 'alice-test-key', 'alice');
   recordLastUsedProviderModel('pi', id, model, 'alice');
@@ -143,7 +144,7 @@ test('a restored native provider and model verify and stream with the account ke
   const completion = await runtime.completeStructured({ system: 'Return JSON.', prompt: 'OK?', schema: {}, ownerUserId: 'alice' });
   assert.deepEqual(completion.value, { ok: true });
   assert.deepEqual(requests.map(r => [r.model, r.authorization]), [[model, 'Bearer alice-test-key'], [model, 'Bearer alice-test-key']]);
-  assert.ok(requests.every(r => r.url.startsWith('https://token-plan.ap-southeast-1.maas.aliyuncs.com/')));
+  assert.ok(requests.every(r => r.url === `${baseUrl}/chat/completions`));
 });
 
 test('native request auth resolves provider-specific endpoint fields with an explicit key', async t => {
