@@ -1,3 +1,7 @@
+import { requireLocalControlRequest } from './middleware/localControl';
+import { VIA_HEADER } from '../services/accessLog';
+import { isPersonalLocalBackend } from '../services/remoteAccess';
+import { piChatGptLogin, piLoginStatus, setPiLoginAccess } from '../agents/pi/piChatGpt';
 import { setupModelPickerRoutes } from './modelPicker';
 import { applyAgentOptions } from '../services/agentOptions';
 import { Router, Request, Response, NextFunction } from "express";
@@ -347,6 +351,32 @@ export function setupAgentRoutes(opts?: AgentRouteOptions): Router {
       if (sanitizedModel) updateAgentModelForRuntime(cfg.runtime, sanitizedModel, userId);
     }
     res.json({ models, sanitizedModel });
+  });
+
+  // A forwarded request may itself come from loopback. Consent belongs to
+  // the desktop using this Pi CLI, not a phone or a saved backend connection.
+  router.use('/agent/pi-login', requireLocalControlRequest, (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isPersonalLocalBackend() || req.headers[VIA_HEADER] !== undefined || res.locals.remoteAccessAuthenticated) {
+      res.status(403).json({ error: 'Pi login access is local to this desktop.' });
+      return;
+    }
+    next();
+  });
+  router.get('/agent/pi-login', async (_req, res) => { res.json(await piLoginStatus()); });
+  router.post('/agent/pi-login', async (req, res) => {
+    const { provider, enabled } = req.body ?? {};
+    if (typeof provider !== 'string' || !piChatGptLogin(provider) || typeof enabled !== 'boolean') {
+      res.status(400).json({ error: 'Choose a Pi ChatGPT login and access setting.' });
+      return;
+    }
+    try {
+      if (!await setPiLoginAccess(provider, enabled)) {
+        res.status(409).json({ error: `Sign in with /login ${piChatGptLogin(provider)} in Pi first.` });
+        return;
+      }
+      res.json(await piLoginStatus());
+    } catch { res.status(500).json({ error: 'Could not save Pi login access.' }); }
   });
 
   router.post('/agent/provider-endpoint', requireRequestAccess, (req, res) => {

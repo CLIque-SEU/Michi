@@ -1,4 +1,8 @@
 import './isolatedIntegrationEnvironment';
+import express from 'express';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+import { setupAgentRoutes } from '../src/routes/agent';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +26,10 @@ function save(data: unknown) { fs.writeFileSync(authPath, JSON.stringify(data));
 beforeEach(() => {
   fs.mkdirSync(cwd, { recursive: true });
   process.env.PI_CODING_AGENT_DIR = cwd;
-  process.env.MICHI_PI_CHATGPT = '1';
+  delete process.env.MICHI_PI_CHATGPT;
+  fs.writeFileSync(path.join(process.env.MICHI_CONFIG_DIR!, 'config.json'), JSON.stringify({
+    piChatGptAccess: { [modern]: true, [legacy]: true },
+  }));
   process.env.MICHI_MODEL_DISCOVERY = '0';
   process.env.OPENAI_API_KEY = 'ordinary-api-key';
   save({ openai: login, [legacy]: { ...login, access: 'legacy-access' } });
@@ -51,8 +58,8 @@ test('readiness uses only the matching Pi login, follows logout and never serial
   for (const id of [modern, legacy]) assert.equal((await readiness(id)).providers[0].hasKey, false);
 });
 
-test('no opt-in, remote, hosted and cloud modes never borrow a local login, even with a saved provider', async () => {
-  for (const env of [{ MICHI_PI_CHATGPT: '0' }, { MICHI_REMOTE_ACCESS: '1' }, { MICHI_BIND_HOST: '0.0.0.0' },
+test('remote, hosted and cloud modes never borrow a local login, even with a saved provider', async () => {
+  for (const env of [{ MICHI_REMOTE_ACCESS: '1' }, { MICHI_BIND_HOST: '0.0.0.0' },
     { MICHI_REQUIRE_AUTH: 'true', MICHI_LOCAL_AUTH_EMAIL: 'local@example.test' }, { MICHI_CLOUD: '1', MICHI_REQUIRE_AUTH: 'true' }]) {
     process.env = { ...initialEnv, PI_CODING_AGENT_DIR: cwd, MICHI_PI_CHATGPT: '1', MICHI_MODEL_DISCOVERY: '0', ...env };
     for (const id of [modern, legacy]) {
@@ -60,6 +67,48 @@ test('no opt-in, remote, hosted and cloud modes never borrow a local login, even
       await assert.rejects(runtime.completeStructured({ provider: id, system: '', prompt: 'test', schema: {} }), /local/i);
     }
   }
+});
+
+test('local Settings detects Pi logins before consent, grants each separately and can disconnect after logout', async t => {
+  const config = path.join(process.env.MICHI_CONFIG_DIR!, 'config.json');
+  fs.writeFileSync(config, JSON.stringify({ other: true }));
+  const app = express().use(express.json(), setupAgentRoutes());
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => { server.close(); });
+  await once(server, 'listening');
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/agent/pi-login`;
+  const set = (provider: string, enabled: unknown, headers = {}) => fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ provider, enabled }),
+  });
+  const status = async () => {
+    const res = await fetch(url);
+    assert.equal(res.status, 200);
+    const body = await res.json() as Record<string, unknown>;
+    assert.doesNotMatch(JSON.stringify(body), /fixture-|legacy-access/);
+    return body;
+  };
+  assert.deepEqual((await status())[modern], { signedIn: true, enabled: false });
+  assert.equal((await readiness(modern)).hasRequiredKey, false);
+  assert.equal((await set('openai', true)).status, 400);
+  assert.equal((await set(modern, 'false')).status, 400);
+  for (const via of ['phone', 'desktop-proxy']) assert.equal((await set(modern, true, { 'x-michi-via': via })).status, 403);
+  assert.equal((await set(modern, true)).status, 200);
+  assert.equal((await readiness(modern)).hasRequiredKey, true);
+  assert.equal((await readiness(legacy)).hasRequiredKey, false);
+  assert.equal((await set(modern, false)).status, 200);
+  assert.equal((await readiness(modern)).hasRequiredKey, false);
+  assert.deepEqual(JSON.parse(fs.readFileSync(authPath, 'utf8')).openai, login);
+  assert.equal((await set(legacy, true)).status, 200);
+  save({});
+  assert.deepEqual((await status())[legacy], { signedIn: false, enabled: true });
+  assert.equal((await set(modern, true)).status, 409);
+  assert.equal((await set(legacy, false)).status, 200);
+  const disk = fs.readFileSync(config, 'utf8');
+  assert.equal(JSON.parse(disk).other, true);
+  assert.doesNotMatch(disk, /fixture-|legacy-access/);
+  process.env.MICHI_REMOTE_ACCESS = '1';
+  assert.equal((await fetch(url)).status, 403);
+  assert.equal((await set(modern, true)).status, 403);
 });
 
 test('subscription models use only matching built-in Responses descriptors, never remote catalog URLs', async t => {
