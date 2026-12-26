@@ -39,6 +39,7 @@ import { RuntimeTargetButton, type RuntimeTarget } from './RuntimeTarget';
 import { useKeyEditor } from '../../../../hooks/useKeyEditor';
 import { filterVisibleRuntimes } from '../../../../lib/runtimeVisibility';
 import { CustomEndpointRows } from './CustomEndpointRows';
+import { PiLoginRows } from './PiLoginRows';
 import { BedrockConfigPanel } from './BedrockConfigPanel';
 import { approveForMeRuntimeIds, declaredFullAccess, displayedPermissionChoice, ORDERED_PERMISSION_CHOICES, supportsChatYolo, TRUST_WITHOUT_SANDBOX_DESCRIPTION, type DeclaredFullAccess } from '../../../../lib/chatPermissionModes';
 import { chatPermissionChoiceParts, type ChatPermissionChoice, DICTATION_AUTO_LANGUAGES, DICTATION_LANGUAGES, isDictationLanguage, runtimeShortLabel } from 'michi-shared';
@@ -402,34 +403,38 @@ function ProviderSettings({ status, onChanged }: { status: AgentStatus; onChange
   const [selection, setSelection] = useState<string>();
   const active = status.runtime === 'pi';
   const catalog = useRuntimeCatalog({ runtime: 'pi', enabled: !active });
-  const providers = (active ? status.providers ?? [] : catalog.providers)
-    .filter(item => providerRequiresUserKey(item) || item.id === 'amazon-bedrock');
+  const all = active ? status.providers ?? [] : catalog.providers;
+  const providers = all.filter(item => providerRequiresUserKey(item) || item.id === 'amazon-bedrock');
   const canAdd = providers.some(item => item.customEndpoint?.canAdd);
   const adding = canAdd && selection === 'add-endpoint';
   const selected = providers.find(item => item.id === selection)
     ?? providers.find(item => item.id === (active ? status.provider : status.providerByRuntime?.pi)) ?? providers[0];
-  if (!selected) return null;
-  const endpoint = selected.customEndpoint;
-  const model = endpoint?.modelId ?? (active && selected.id === status.provider ? status.model : '');
+  const logins = all.filter(item => item.id === 'openai-chatgpt' || item.id === 'openai-codex');
+  const endpoint = selected?.customEndpoint;
+  const model = endpoint?.modelId ?? (active && selected?.id === status.provider ? status.model : '');
   const saved = (providerId?: string) => {
     if (providerId) setSelection(providerId);
     if (!active) catalog.retry();
     onChanged();
   };
+  if (!selected && !logins.length) return null;
   return <>
     <SettingsSection title="Providers">
-      <SettingsRow label="Pi provider" labelFor={id} description="Manage credentials here. Choose the default model under New chats."
-        control={<select id={id} className="ui-select settings-row__select" value={adding ? 'add-endpoint' : selected.id}
-          onChange={event => setSelection(event.target.value)}>
-          {providers.map(item => <option key={item.id} value={item.id}>{item.label}{providerOptionSuffix(item)}</option>)}
-          {canAdd && <option value="add-endpoint">Add endpoint…</option>}
-        </select>} />
-      {adding || endpoint
-        ? <CustomEndpointRows key={adding ? 'add' : JSON.stringify([selected.id, endpoint, model])}
-          provider={adding ? undefined : selected} model={adding ? '' : model} onChanged={saved} />
-        : providerRequiresUserKey(selected) && <ProviderKeyControls key={selected.id} provider={selected} status={status} onChanged={saved} />}
+      {logins.length > 0 && <PiLoginRows providers={logins} onChanged={saved} />}
+      {selected && <>
+        <SettingsRow label="Pi provider" labelFor={id} description="Manage credentials here. Choose the default model under New chats."
+          control={<select id={id} className="ui-select settings-row__select" value={adding ? 'add-endpoint' : selected.id}
+            onChange={event => setSelection(event.target.value)}>
+            {providers.map(item => <option key={item.id} value={item.id}>{item.label}{providerOptionSuffix(item)}</option>)}
+            {canAdd && <option value="add-endpoint">Add endpoint…</option>}
+          </select>} />
+        {adding || endpoint
+          ? <CustomEndpointRows key={adding ? 'add' : JSON.stringify([selected.id, endpoint, model])}
+            provider={adding ? undefined : selected} model={adding ? '' : model} onChanged={saved} />
+          : providerRequiresUserKey(selected) && <ProviderKeyControls key={selected.id} provider={selected} status={status} onChanged={saved} />}
+      </>}
     </SettingsSection>
-    {!adding && selected.id === 'amazon-bedrock' && <BedrockConfigPanel provider={selected} onChanged={saved} />}
+    {!adding && selected?.id === 'amazon-bedrock' && <BedrockConfigPanel provider={selected} onChanged={saved} />}
   </>;
 }
 

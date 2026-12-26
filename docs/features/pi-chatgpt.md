@@ -1,20 +1,22 @@
-# Use a ChatGPT subscription with local Pi
+# ChatGPT subscriptions in Pi
 
-1. On the machine running Michi, as the same OS user, start `pi`. Run
-   `/login openai` and complete Pi's browser sign-in for ChatGPT. If already
-   signed in, skip this step. Pi normally uses `~/.pi/agent/auth.json`; if you
-   set `PI_CODING_AGENT_DIR`, use the same directory for Pi and Michi.
-2. Set `MICHI_PI_CHATGPT=1` in the **backend** environment and restart Michi.
-   This works only on a personal loopback backend without remote access,
-   session authentication or cloud mode.
-3. Select Pi → **ChatGPT (Pi login)** (`openai-chatgpt`) and a model your
-   subscription supports. This uses Pi 1.5's OpenAI Responses route. For an
-   existing `/login openai-codex` login, choose **ChatGPT (Pi Codex legacy)**
-   (`openai-codex`) instead; that route uses Codex Responses. The ordinary
-   OpenAI provider still uses an API key.
+On a personal, loopback-only Michi backend, open **Settings → Runtime & model → Providers**.
+Michi checks which subscriptions are signed in to the local Pi CLI. Select **Connect**
+and confirm to let Michi use that login, then pick its model under **New chats**.
+Connecting does not change the default model. No environment variable or API key is needed.
 
-Do not paste tokens into Settings. Readiness checks the saved login without
-contacting OpenAI; it does not verify plan entitlement. Pi's SDK refreshes
-credentials when needed. If refresh fails, repeat the matching `/login` in
-Pi. To disconnect Michi, unset `MICHI_PI_CHATGPT` and restart the backend.
-Use `/logout` in Pi to remove the login for all users of that Pi directory.
+If the login is missing, start `pi` as the same OS user as the backend. In Pi, use:
+
+- `/login openai` for **ChatGPT (Pi login)** (OpenAI Responses).
+- `/login openai-codex` for **ChatGPT (Pi Codex legacy)** (Codex Responses).
+
+After signing in, choose **Check again**. Pi and the backend must use the same Pi
+agent directory. Ordinary OpenAI API keys remain separate. If you previously used
+`MICHI_PI_CHATGPT`, connect once here instead; the flag no longer grants access.
+
+Each permission applies to a Pi login slot on this computer, including subsequent
+sign-ins to that slot. **Disconnect** revokes permission for future requests without
+signing out of Pi. Use `/logout` in Pi to remove the login itself. Michi stores
+only the permission, not the tokens. The SDK refreshes the credentials in Pi's store.
+Cloud, hosted and remote backends cannot enable this integration. Phone and proxy
+requests cannot inspect or change the permissions.

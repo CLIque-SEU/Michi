@@ -13,6 +13,8 @@ const fetchRuntimeCatalog = vi.hoisted(() => vi.fn());
 const saveWebSearchKey = vi.hoisted(() => vi.fn());
 const clearWebSearchKey = vi.hoisted(() => vi.fn());
 const saveProviderKey = vi.hoisted(() => vi.fn());
+const getPiLogins = vi.hoisted(() => vi.fn());
+const setPiLoginAccess = vi.hoisted(() => vi.fn());
 const saveCustomPiEndpoint = vi.hoisted(() => vi.fn());
 const clearProviderKey = vi.hoisted(() => vi.fn());
 const verifyProviderKey = vi.hoisted(() => vi.fn());
@@ -34,6 +36,8 @@ vi.mock('../../../../services/api', () => ({
   clearWebSearchKey,
   saveProviderKey,
   saveCustomPiEndpoint,
+  getPiLogins,
+  setPiLoginAccess,
   clearProviderKey,
   verifyProviderKey,
   warmRuntimeCatalog,
@@ -134,6 +138,36 @@ describe('ModelPane Kiro sidecar title setting', () => {
     fireEvent.click(screen.getByRole('button', { name: /^New chats/ }));
     return screen.getByRole('dialog', { name: 'Model settings' });
   }
+
+  it('detects Pi sign-in, confirms before connecting, and disconnects without changing New chats', async () => {
+    agentStatus = keyStatus();
+    agentStatus.providers.push(keyProvider({ id: 'openai-codex', label: 'ChatGPT (Pi Codex legacy)', requiresUserKey: false }),
+      keyProvider({ id: 'openai-chatgpt', label: 'ChatGPT (Pi login)', requiresUserKey: false }));
+    let enabled = false;
+    getPiLogins.mockImplementation(async () => ({
+      'openai-codex': { signedIn: true, enabled }, 'openai-chatgpt': { signedIn: false, enabled: false },
+    }));
+    setPiLoginAccess.mockImplementation(async (_provider: string, allow: boolean) => { enabled = allow; });
+    render(<ModelPane activeProjectId={null} />);
+    const connect = await screen.findByRole('button', { name: 'Connect' });
+    expect(screen.getByText(/\/login openai/)).toBeTruthy();
+    expect(setPiLoginAccess).not.toHaveBeenCalled();
+    confirmDialog.mockResolvedValueOnce(false);
+    fireEvent.click(connect);
+    await waitFor(() => expect(confirmDialog).toHaveBeenCalledTimes(1));
+    expect(setPiLoginAccess).not.toHaveBeenCalled();
+    fireEvent.click(connect);
+    const disconnect = await screen.findByRole('button', { name: 'Disconnect' });
+    expect(setPiLoginAccess).toHaveBeenCalledWith('openai-codex', true);
+    setPiLoginAccess.mockRejectedValueOnce(new Error('Cannot save.'));
+    fireEvent.click(disconnect);
+    expect((await screen.findByRole('alert')).textContent).toContain('Cannot save.');
+    fireEvent.click(disconnect);
+    expect(await screen.findByRole('button', { name: 'Connect' })).toBeTruthy();
+    expect(setPiLoginAccess).toHaveBeenLastCalledWith('openai-codex', false);
+    expect(saveAgentOptions).not.toHaveBeenCalled();
+    expect(saveProviderKey).not.toHaveBeenCalled();
+  });
 
   it('configures an unselected Pi endpoint and creates a second without changing new chats', async () => {
     agentStatus = keyStatus();

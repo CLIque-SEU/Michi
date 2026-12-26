@@ -2,12 +2,22 @@ import { test, expect, type Page } from '@playwright/test';
 import { installMockApi, bootWithWorkspace } from '../fixtures/mockApi';
 import { openSettings } from '../fixtures/shell';
 
-async function installPiCatalog(page: Page, manageEndpoint = false) {
+async function installPiCatalog(page: Page, feature?: 'endpoint' | 'login') {
+  let connected = false;
   await installMockApi(page, {
     custom: async (route) => {
       const url = new URL(route.request().url());
       const path = url.pathname.replace(/^.*\/api/, '');
 
+      if (feature === 'login' && path === '/agent/pi-login') {
+        if (route.request().method() === 'POST') {
+          const { provider, enabled } = route.request().postDataJSON();
+          expect(provider).toBe('openai-codex');
+          connected = enabled;
+        }
+        await route.fulfill({ json: { 'openai-codex': { signedIn: true, enabled: connected } } });
+        return true;
+      }
       if (path === '/agent/status') {
         await route.fulfill({
           status: 200,
@@ -30,10 +40,14 @@ async function installPiCatalog(page: Page, manageEndpoint = false) {
             availableRuntimes: [{ id: 'pi', label: 'Pi (multi-provider)', available: true }],
             provider: 'openrouter',
             providers: [
-              ...(manageEndpoint ? [{
+              ...(feature === 'login' ? [{
+                id: 'openai-codex', label: 'ChatGPT (Pi Codex legacy)', keyLabel: '', envVars: [],
+                defaultModel: 'example', supportsReasoning: true, hasKey: connected, requiresUserKey: false,
+              }] : []),
+              ...(feature === 'endpoint' ? [{
                 id: 'openai-compatible', label: 'OpenAI-compatible', keyLabel: 'Key', envVars: [],
                 defaultModel: '', supportsReasoning: false, hasKey: false, customEndpoint: { canAdd: true },
-              }] : []),{
+              }] : []), {
               id: 'openrouter',
               label: 'OpenRouter',
               keyLabel: 'OpenRouter API key',
@@ -133,7 +147,7 @@ test('a saved API key is a status the size of the buttons beside it', async ({ p
 });
 
 test('a new endpoint can be configured independently of New chats', async ({ page }) => {
-  const pane = await installPiCatalog(page, true);
+  const pane = await installPiCatalog(page, 'endpoint');
   const changes: unknown[] = [];
   await page.route('**/api/agent/provider-endpoint', async route => {
     changes.push(route.request().postDataJSON());
@@ -148,5 +162,17 @@ test('a new endpoint can be configured independently of New chats', async ({ pag
   await expect.poll(() => changes).toEqual([{
     label: 'Work', baseUrl: 'https://office.example/v1', apiKey: 'test-only', modelId: 'example-small',
   }]);
+  await expect(pane.getByRole('button', { name: /^New chats/ })).toContainText('Ox Alpha');
+});
+
+test('a detected Pi login needs confirmation and can be disconnected locally', async ({ page }) => {
+  const pane = await installPiCatalog(page, 'login');
+  const connect = pane.getByRole('button', { name: 'Connect', exact: true });
+  await connect.click();
+  const dialog = page.getByRole('dialog', { name: /Connect ChatGPT/ });
+  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(pane.getByText('Connected through Pi.')).toBeVisible();
+  await pane.getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await expect(connect).toBeVisible();
   await expect(pane.getByRole('button', { name: /^New chats/ })).toContainText('Ox Alpha');
 });

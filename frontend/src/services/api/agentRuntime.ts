@@ -219,6 +219,27 @@ export async function fetchRuntimeCatalog(runtimeId: string, provider?: string, 
   });
 }
 
+export type PiLoginProvider = 'openai-chatgpt' | 'openai-codex';
+type PiLogins = Record<PiLoginProvider, { signedIn: boolean; enabled: boolean }>;
+
+export async function getPiLogins(): Promise<PiLogins | null> {
+  const res = await backendFetch(`${backendApiBase(LOCAL_BACKEND_CONNECTION_ID)}/agent/pi-login`);
+  if (res.status === 403 || res.status === 404) return null;
+  if (!res.ok) throw new Error('Could not read Pi logins.');
+  return res.json();
+}
+
+export async function setPiLoginAccess(provider: PiLoginProvider, enabled: boolean): Promise<void> {
+  const res = await backendFetch(`${backendApiBase(LOCAL_BACKEND_CONNECTION_ID)}/agent/pi-login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider, enabled }),
+  });
+  invalidateAgentStatus();
+  if (!res.ok) {
+    const result = await res.json().catch(() => null);
+    throw new Error(result?.error ?? 'Could not save Pi login access.');
+  }
+}
+
 export async function saveCustomPiEndpoint(input: CustomPiEndpointInput): Promise<{ ok: true; providerId?: string } | { ok: false; error: string }> {
   const res = await backendFetch(`${activeBackendApiBase()}/agent/provider-endpoint`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
