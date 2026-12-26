@@ -1,3 +1,5 @@
+import { useSettingsResourceKey } from './useSettingsResourceKey';
+import { useBackendScope } from '../../../../hooks/useBackendScope';
 import { ChoiceRows, SettingsNote, SettingsEditor, SettingsStatusLabel, useChoiceEntrance } from './SettingsMotion';
 import { API_BASE_URL } from '../../../../config/env';
 import { CrewMemorySettings } from '../../CrewMemoryControl';
@@ -22,6 +24,7 @@ import {
 import { Button, Switch } from '../../../ui/controls';
 import { confirmDialog } from '../../../ui/ConfirmDialog';
 import {
+  providerOptionSuffix,
   providerRequiresUserKey,
   verifyModelFor,
 } from '../../../../lib/providerCapabilities';
@@ -76,7 +79,7 @@ export function ModelPane({
   const showProviderPicker = (agentStatus?.providers?.length ?? 0) > 0;
   const showProviderModels = !!caps?.models;
   const showReasoning = !!caps?.reasoning;
-  const showApiKeys = !!caps?.apiKeys;
+  const piAvailable = visibleRuntimes.some(runtime => runtime.id === 'pi' && runtime.available);
   const showKiroSidecarTitles = agentStatus?.runtime === 'kiro'
     && agentStatus.availableRuntimes.some((runtime) => runtime.id === 'kiro' && runtime.available);
   const showClaudeSubagentSettings = agentStatus?.runtime === 'claude'
@@ -85,6 +88,7 @@ export function ModelPane({
   const provider = agentStatus?.providers?.find((item) => item.id === agentStatus.provider);
   const crew = agentStatus?.runtime === 'crew';
   const apiBase = activeProjectId ? workspaceBackendApiBase(activeProjectId) : API_BASE_URL;
+  const providerScope = useSettingsResourceKey('pi-providers', useBackendScope().key);
   const crewStatus = useCrewIntegration(apiBase, crew);
   // An outdated Crew App is a row of the Crew section: its versions on one line, what to do behind ?.
   const crewApp = crew && crewStatus?.updateRequired && <SettingsRow label="Crew App"
@@ -118,20 +122,15 @@ export function ModelPane({
           <WorkflowsToggle key={`${runtimeId}-workflows`} status={agentStatus} runtimeId={runtimeId} onChanged={refreshAgentStatus} />
         ))}
 
-        <ChoiceRows pointer={choice.pointer}>{showApiKeys && agentStatus && provider && providerRequiresUserKey(provider) && (
-          provider.customEndpoint
-            ? <CustomEndpointRows key={JSON.stringify([apiBase, provider.customEndpoint, agentStatus.model])}
-              provider={provider} model={agentStatus.model} onChanged={() => {
-                setEndpointRevision(revision => revision + 1);
-                refreshAgentStatus();
-              }} />
-            : <ProviderKeyControls key={provider.id} provider={provider} status={agentStatus} onChanged={refreshAgentStatus} />
-        )}</ChoiceRows>
-
         <ChoiceRows pointer={choice.pointer}>{agentStatus?.runtime === 'claude' && <ClaudePromptCacheRow />}</ChoiceRows>
         <ChoiceRows pointer={choice.pointer}>{showKiroSidecarTitles && <KiroSidecarTitleToggle />}</ChoiceRows>
       </SettingsSection>}
-      <ChoiceRows pointer={choice.pointer}>{showApiKeys && provider?.id === 'amazon-bedrock' && <BedrockConfigPanel provider={provider} onChanged={refreshAgentStatus} />}</ChoiceRows>
+      {agentStatus && (piAvailable || caps?.apiKeys) && (
+        <ProviderSettings key={providerScope} status={agentStatus} onChanged={() => {
+          setEndpointRevision(revision => revision + 1);
+          refreshAgentStatus();
+        }} />
+      )}
       <ChoiceRows pointer={choice.pointer}>{crew && <SettingsSection title="Crew">{crewApp}<CrewMemorySettings apiBase={apiBase} /></SettingsSection>}</ChoiceRows>
       {agentStatus && <WebSearchControls status={agentStatus} onChanged={refreshAgentStatus} />}
 
@@ -398,6 +397,42 @@ function KeyField({ onSave, ...props }: Omit<React.ComponentProps<'input'>, 'typ
   );
 }
 
+function ProviderSettings({ status, onChanged }: { status: AgentStatus; onChanged: () => void }) {
+  const id = useId();
+  const [selection, setSelection] = useState<string>();
+  const active = status.runtime === 'pi';
+  const catalog = useRuntimeCatalog({ runtime: 'pi', enabled: !active });
+  const providers = (active ? status.providers ?? [] : catalog.providers)
+    .filter(item => providerRequiresUserKey(item) || item.id === 'amazon-bedrock');
+  const canAdd = providers.some(item => item.customEndpoint?.canAdd);
+  const adding = canAdd && selection === 'add-endpoint';
+  const selected = providers.find(item => item.id === selection)
+    ?? providers.find(item => item.id === (active ? status.provider : status.providerByRuntime?.pi)) ?? providers[0];
+  if (!selected) return null;
+  const endpoint = selected.customEndpoint;
+  const model = endpoint?.modelId ?? (active && selected.id === status.provider ? status.model : '');
+  const saved = (providerId?: string) => {
+    if (providerId) setSelection(providerId);
+    if (!active) catalog.retry();
+    onChanged();
+  };
+  return <>
+    <SettingsSection title="Providers">
+      <SettingsRow label="Pi provider" labelFor={id} description="Manage credentials here. Choose the default model under New chats."
+        control={<select id={id} className="ui-select settings-row__select" value={adding ? 'add-endpoint' : selected.id}
+          onChange={event => setSelection(event.target.value)}>
+          {providers.map(item => <option key={item.id} value={item.id}>{item.label}{providerOptionSuffix(item)}</option>)}
+          {canAdd && <option value="add-endpoint">Add endpoint…</option>}
+        </select>} />
+      {adding || endpoint
+        ? <CustomEndpointRows key={adding ? 'add' : JSON.stringify([selected.id, endpoint, model])}
+          provider={adding ? undefined : selected} model={adding ? '' : model} onChanged={saved} />
+        : providerRequiresUserKey(selected) && <ProviderKeyControls key={selected.id} provider={selected} status={status} onChanged={saved} />}
+    </SettingsSection>
+    {!adding && selected.id === 'amazon-bedrock' && <BedrockConfigPanel provider={selected} onChanged={saved} />}
+  </>;
+}
+
 function ProviderKeyControls({
   provider,
   status,
@@ -410,7 +445,8 @@ function ProviderKeyControls({
   const editor = useKeyEditor({
     save: (key) => saveProviderKey(provider.id, key),
     clear: () => clearProviderKey(provider.id),
-    verify: (key) => verifyProviderKey(provider.id, { key, model: verifyModelFor(provider, status) }),
+    verify: (key) => verifyProviderKey(provider.id, { key, model: verifyModelFor(provider, status),
+      ...(status.runtime !== 'pi' && { runtime: 'pi' as const }) }),
     onChanged,
   });
   const [replacing, setReplacing] = useState(false);

@@ -139,6 +139,16 @@ describe('Bedrock config routes in cloud mode', () => {
     assert.equal(readBedrock(), undefined);
   });
 
+  test('Pi settings can verify a key without switching the default runtime', async () => {
+    updateAgentConfig({ runtime: 'other' });
+    const verify = await call('POST', '/agent/provider-key/verify', {
+      body: { runtime: 'pi', provider: 'deepseek', key: 'sk-test' },
+    });
+    assert.equal(verify.status, 200, JSON.stringify(verify.body));
+    assert.equal(verified[0]?.provider, 'deepseek');
+    assert.equal(getAgentConfig().runtime, 'other');
+  });
+
   test('provider key verification uses the requesting user\'s runtime', async () => {
     useCloud();
     updateAgentConfig({ runtime: 'desktop-only-runtime' });

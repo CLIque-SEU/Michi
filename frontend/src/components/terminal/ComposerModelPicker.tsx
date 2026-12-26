@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useId } from 'react';
 import { flushSync } from 'react-dom';
 import { useIsPresent } from 'motion/react';
-import { emptyModelPickerPreferences, modelPickerKey, resolveReasoningOptions,
+import { isCustomPiProvider, emptyModelPickerPreferences, modelPickerKey, resolveReasoningOptions,
   type ModelPickerIdentity, type ModelPickerPreferences } from 'michi-shared';
 import type { AgentCapabilities, AgentModelInfo, AgentProviderInfo, AgentReasoning, AgentStatus } from '../../services/api';
 import type { ResolvedNodeBinding } from '../../state/nodeBindingResolution';
@@ -119,7 +119,7 @@ export function ModelIcon({ runtime, provider, label }: { runtime: string; provi
     : runtime === 'kiro' || runtime === 'crew' ? KiroMarkIcon : provider === 'google' ? GeminiMarkIcon
       : provider === 'anthropic' ? ClaudeMarkIcon : provider === 'openai' ? OpenAIMarkIcon
         : provider === 'deepseek' ? WavesIcon : provider === 'openrouter' ? NetworkIcon
-          : provider === 'openai-compatible' ? ServerIcon : undefined;
+          : isCustomPiProvider(provider) ? ServerIcon : undefined;
   const drawn = Icon ?? (!label || runtime === 'aki' || (runtime === 'pi' && !provider) ? CpuIcon : undefined);
   return <span className="composer-picker-mark" data-runtime={runtime} data-provider={provider}>
     {drawn ? React.createElement(drawn, { size: 16 }) : <span className="composer-picker-initial" aria-hidden="true">{[...label!][0].toUpperCase()}</span>}

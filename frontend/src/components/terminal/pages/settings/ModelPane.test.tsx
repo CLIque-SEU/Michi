@@ -135,6 +135,49 @@ describe('ModelPane Kiro sidecar title setting', () => {
     return screen.getByRole('dialog', { name: 'Model settings' });
   }
 
+  it('configures an unselected Pi endpoint and creates a second without changing new chats', async () => {
+    agentStatus = keyStatus();
+    agentStatus.providers.push(keyProvider({ id: 'openai-compatible', label: 'OpenAI-compatible', hasKey: false,
+      customEndpoint: { canAdd: true } }));
+    saveCustomPiEndpoint.mockReset().mockResolvedValue({ ok: true, providerId: 'openai-compatible-new' });
+    render(<ModelPane activeProjectId={null} />);
+    const provider = screen.getByRole('combobox', { name: 'Pi provider' });
+    fireEvent.change(provider, { target: { value: 'openai-compatible' } });
+    expect(screen.getByLabelText('Model ID')).toHaveProperty('value', '');
+    fireEvent.change(screen.getByLabelText('Endpoint API key'), { target: { value: 'unsaved' } });
+    fireEvent.change(provider, { target: { value: 'add-endpoint' } });
+    expect(screen.getByLabelText('Endpoint API key')).toHaveProperty('value', '');
+    fireEvent.change(screen.getByLabelText('Endpoint name'), { target: { value: 'Office' } });
+    fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: 'https://office.example/v1' } });
+    fireEvent.change(screen.getByLabelText('Endpoint API key'), { target: { value: 'office-test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }));
+    await waitFor(() => expect(saveCustomPiEndpoint).toHaveBeenCalledExactlyOnceWith({
+      label: 'Office', baseUrl: 'https://office.example/v1', apiKey: 'office-test', modelId: '',
+    }));
+    expect(saveAgentOptions).not.toHaveBeenCalled();
+  });
+
+  it('edits a named Pi endpoint while another runtime is active, respecting add permissions', async () => {
+    agentStatus = { ...nativeResumeStatus(), availableRuntimes: [{ id: 'pi', label: 'Pi', available: true }] };
+    const baseUrl = 'https://example.org/v1';
+    const providerId = 'openai-compatible-team';
+    const providers = [keyProvider({ id: providerId, label: 'Team', customEndpoint: {
+      baseUrl, modelId: 'team-small', urlEditable: false, canAdd: false,
+    } })];
+    fetchRuntimeCatalog.mockResolvedValue({ providers, models: [], capabilities: { apiKeys: true } });
+    saveCustomPiEndpoint.mockReset().mockResolvedValue({ ok: true, providerId });
+    render(<ModelPane activeProjectId={null} />);
+    expect(await screen.findByLabelText('Base URL')).toHaveProperty('readOnly', true);
+    expect(screen.queryByRole('option', { name: 'Add endpoint…' })).toBeNull();
+    expect(screen.getByLabelText('Model ID')).toHaveProperty('value', 'team-small');
+    fireEvent.change(screen.getByLabelText('Endpoint API key'), { target: { value: 'new-test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }));
+    await waitFor(() => expect(saveCustomPiEndpoint).toHaveBeenCalledExactlyOnceWith({
+      providerId, baseUrl, modelId: 'team-small', apiKey: 'new-test',
+    }));
+    expect(saveAgentOptions).not.toHaveBeenCalled();
+  });
+
   it('saves a hand-entered endpoint and model when the provider has no catalog', async () => {
     agentStatus = keyStatus(keyProvider({ id: 'openai-compatible', label: 'OpenAI-compatible', hasKey: false, customEndpoint: {} }));
     agentStatus.model = '';

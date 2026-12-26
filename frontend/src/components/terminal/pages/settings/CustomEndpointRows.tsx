@@ -1,3 +1,4 @@
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from 'michi-shared';
 import { useId, useState } from 'react';
 import { saveCustomPiEndpoint, type AgentProviderInfo } from '../../../../services/api';
 import { confirmDialog } from '../../../ui/ConfirmDialog';
@@ -5,33 +6,40 @@ import { Button } from '../../../ui/controls';
 import { SettingsNote } from './SettingsMotion';
 import { SettingsRow } from './SettingsSection';
 
-export function CustomEndpointRows({ provider, model, onChanged }: { provider: AgentProviderInfo; model?: string; onChanged: () => void }) {
-  const savedUrl = provider.customEndpoint?.baseUrl ?? '';
-  const urlEditable = provider.customEndpoint?.urlEditable !== false;
-  const keyFromEnv = provider.customEndpoint?.keyFromEnv === true;
+export function CustomEndpointRows({ provider, model, onChanged }: { provider?: AgentProviderInfo; model?: string; onChanged: (providerId?: string) => void }) {
+  const savedUrl = provider?.customEndpoint?.baseUrl ?? '';
+  const urlEditable = provider?.customEndpoint?.urlEditable !== false;
+  const keyFromEnv = provider?.customEndpoint?.keyFromEnv === true;
+  const [label, setLabel] = useState('');
   const [baseUrl, setBaseUrl] = useState(savedUrl);
   const [modelId, setModelId] = useState(model ?? '');
   const [apiKey, setKey] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const id = useId();
-  const boundKey = baseUrl.trim().replace(/\/+$/, '') === savedUrl && provider.hasKey;
-  const canSave = !!baseUrl.trim() && !!(apiKey.trim() || boundKey);
+  const boundKey = baseUrl.trim().replace(/\/+$/, '') === savedUrl && provider?.hasKey;
+  const canSave = !!(provider || label.trim()) && !!baseUrl.trim() && !!(apiKey.trim() || boundKey);
   const submit = async (clear = false) => {
     if (saving || !canSave) return;
     if (clear && !await confirmDialog({ title: `Clear the saved key for ${savedUrl}?`, message: 'It is deleted from Michi. To use it again, you have to paste it again.', confirmLabel: 'Clear' })) return;
     setSaving(true);
     setError('');
     try {
-      const result = await saveCustomPiEndpoint({ baseUrl: baseUrl.trim(), modelId: clear ? model ?? '' : modelId.trim(),
+      const result = await saveCustomPiEndpoint({
+        ...(!provider ? { label: label.trim() } : provider.id !== OPENAI_COMPATIBLE_PROVIDER_ID ? { providerId: provider.id } : {}),
+        baseUrl: baseUrl.trim(), modelId: clear ? model ?? '' : modelId.trim(),
         ...(clear ? { apiKey: null } : apiKey.trim() && { apiKey: apiKey.trim() }) });
       if (!result.ok) { setError(result.error); return; }
       setKey('');
-      onChanged();
+      onChanged(result.providerId);
     } catch (err) { setError(err instanceof Error ? err.message : 'Couldn’t save the endpoint.'); }
     finally { setSaving(false); }
   };
   return <form onSubmit={event => { event.preventDefault(); void submit(); }}>
+    {!provider && <SettingsRow label="Endpoint name" labelFor={`${id}-label`}>
+      <input id={`${id}-label`} className="ui-input" value={label} maxLength={80} disabled={saving}
+        onChange={event => setLabel(event.target.value)} />
+    </SettingsRow>}
     <SettingsRow label="Base URL" labelFor={`${id}-url`}
       description={urlEditable ? 'The API root before /chat/completions.' : 'Set by the backend administrator.'}>
       <input id={`${id}-url`} className="ui-input" type="url" inputMode="url" autoComplete="off" spellCheck={false}

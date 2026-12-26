@@ -454,7 +454,7 @@ export function setupAgentRoutes(opts?: AgentRouteOptions): Router {
   router.post("/agent/provider-key/verify", requireRequestAccess, async (req: Request, res: Response) => {
     const userId = req.user?.id as string | undefined;
     const cfg = getAgentConfig(userId);
-    const active = getRuntime(isCustomPiProvider(req.body?.provider) ? 'pi' : cfg.runtime);
+    const active = getRuntime(req.body?.runtime === 'pi' || isCustomPiProvider(req.body?.provider) ? 'pi' : cfg.runtime);
     if (!active || !hasProviders(active)) {
       res.status(400).json({ ok: false, error: "Active runtime does not support key verification" });
       return;
@@ -501,8 +501,7 @@ export function setupAgentRoutes(opts?: AgentRouteOptions): Router {
    * Re-uses the existing verifyProviderKey flow for the amazon-bedrock provider.
    */
   router.post("/agent/bedrock-config/verify", requireOperatorInCloud, async (req: Request, res: Response) => {
-    const cfg = getAgentConfig(req.user?.id as string | undefined);
-    const active = getRuntime(cfg.runtime);
+    const active = getRuntime('pi');
     if (!active || !hasProviders(active)) {
       res.status(400).json({ ok: false, error: "Active runtime does not support verification" });
       return;

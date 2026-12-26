@@ -1,5 +1,5 @@
 import { backendFetch } from './backendRequest';
-import { OPENAI_COMPATIBLE_PROVIDER_ID, normalizeAgentStatus, normalizeAgentModels, normalizeRuntimeCatalog } from 'michi-shared';
+import { isCustomPiProvider, normalizeAgentStatus, normalizeAgentModels, normalizeRuntimeCatalog } from 'michi-shared';
 import type {
   AgentStatus, AgentOptionsPatch, AgentModelsResponse, RuntimeCatalogResponse, CustomPiEndpointInput,
 } from 'michi-shared';
@@ -148,7 +148,7 @@ export async function listAgentModels(opts?: { provider?: string; runtime?: stri
     return normalizeAgentModels(await res.json());
   };
   // Unscoped callers cannot safely cache an endpoint whose runtime is implicit.
-  return opts?.runtime && opts.provider !== OPENAI_COMPATIBLE_PROVIDER_ID && !(opts.runtime === 'pi' && !opts.provider)
+  return opts?.runtime && !isCustomPiProvider(opts.provider) && !(opts.runtime === 'pi' && !opts.provider)
     ? agentModelsCache.load(agentModelsKey(base, generation, opts.runtime, opts.provider), load, opts.refresh)
     : load(opts?.refresh === true);
 }
@@ -169,7 +169,7 @@ const runtimeCatalogCache = createCatalogRequestCache<RuntimeCatalogResponse>((v
 export function runtimeCatalogFileScope(base: string, runtime: string, provider?: string, userId?: string) {
   const connectionId = connectionIdFromApiUrl(base);
   const connection = getKnownBackendConnections().find(({ id }) => id === connectionId);
-  if (!connection || !runtime || provider === OPENAI_COMPATIBLE_PROVIDER_ID || (runtime === 'pi' && !provider)) return undefined;
+  if (!connection || !runtime || isCustomPiProvider(provider) || (runtime === 'pi' && !provider)) return undefined;
   return JSON.stringify([userId ?? null, base, connectionRevision(connection), runtime, provider ?? '']);
 }
 
@@ -211,7 +211,7 @@ export async function fetchRuntimeCatalog(runtimeId: string, provider?: string, 
     if (!res.ok) throw new Error(`fetchRuntimeCatalog failed: ${res.status}`);
     return normalizeRuntimeCatalog(await res.json());
   };
-  if (provider === OPENAI_COMPATIBLE_PROVIDER_ID || (runtimeId === 'pi' && !provider)) return load(opts?.refresh === true);
+  if (isCustomPiProvider(provider) || (runtimeId === 'pi' && !provider)) return load(opts?.refresh === true);
   return runtimeCatalogCache.load(key, load, opts?.refresh, (value) => {
     if (fileScope && supportsCatalogFiles() && key === runtimeCatalogKey(base, runtimeId, provider, opts?.userId)) {
       void writeCatalogFile(fileScope, value);
@@ -219,13 +219,13 @@ export async function fetchRuntimeCatalog(runtimeId: string, provider?: string, 
   });
 }
 
-export async function saveCustomPiEndpoint(input: CustomPiEndpointInput): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function saveCustomPiEndpoint(input: CustomPiEndpointInput): Promise<{ ok: true; providerId?: string } | { ok: false; error: string }> {
   const res = await backendFetch(`${activeBackendApiBase()}/agent/provider-endpoint`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
   }, { mapPayload: false });
   invalidateAgentStatus();
   const result = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-  return res.ok ? { ok: true } : { ok: false, error: result.error ?? `HTTP ${res.status}` };
+  return res.ok ? { ok: true, providerId: result.providerId } : { ok: false, error: result.error ?? `HTTP ${res.status}` };
 }
 
 // A warm that kept nothing (a failed or incomplete answer) does not ask the
@@ -291,12 +291,12 @@ export async function clearProviderKey(
 
 export async function verifyProviderKey(
   provider: string,
-  opts?: { key?: string; model?: string },
+  opts?: { key?: string; model?: string; runtime?: 'pi' },
 ): Promise<VerifyProviderKeyResult> {
   const res = await backendFetch(`${activeBackendApiBase()}/agent/provider-key/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider, key: opts?.key, model: opts?.model }),
+    body: JSON.stringify({ provider, key: opts?.key, model: opts?.model, runtime: opts?.runtime }),
   });
   const body = await res.json().catch(() => ({ error: `status ${res.status}` }));
   if (!res.ok) return { ok: false, error: body.error ?? `status ${res.status}` };
