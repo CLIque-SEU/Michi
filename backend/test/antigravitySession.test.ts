@@ -69,6 +69,21 @@ describe('AntigravitySession', () => {
     assert.match(args[args.indexOf('--print') + 1], /^SYSTEM PREFIX\nraw user text/);
   });
 
+  test('passes only the selected available name for saved TSV rows and live model changes', async () => {
+    const session = makeSession({ model: 'gemini-4-neon-medium\tGemini Neon (Medium)' });
+    const checkModel = async (expected: string) => {
+      await collect(session, 'test turn');
+      const args = JSON.parse(fs.readFileSync(argsFile, 'utf8')) as string[];
+      assert.equal(args[args.indexOf('--model') + 1], expected);
+      assert.equal(session.currentModelId, expected);
+    };
+    await checkModel('Gemini Neon (Medium)');
+    await session.setModel('gemini-4-neon-high\tGemini Neon (High)');
+    await checkModel('Gemini Neon (High)');
+    await session.setModel('unknown-model');
+    await checkModel('unknown-model');
+  });
+
   test('uses --conversation when resuming a native AGY conversation', async () => {
     const session = makeSession({
       externalConversationId: '11111111-1111-4111-8111-111111111111',

@@ -17,7 +17,7 @@ import { getRuntimeDeps } from "../runtimeDeps";
 import * as sessionRegistry from "../sessionRegistry";
 import { buildFirstTurnPrefix } from "../preamble";
 import { getNode, setNodeExternalSessionId } from "../../services/dbRepository";
-import { AntigravitySession, AntigravityCliError } from "./AntigravitySession";
+import { AntigravitySession, AntigravityCliError, antigravityModelId } from "./AntigravitySession";
 import { findAntigravityBinary, warnIfAntigravityVersionBelowMinimum } from "./antigravityBinary";
 import {
   ensureAntigravityCustomization,
@@ -62,6 +62,7 @@ export class AntigravityRuntime implements AgentRuntime {
   public readonly id = "antigravity";
   public readonly label = "Antigravity";
   public readonly capabilities = CAPABILITIES;
+  public readonly canonicalModelId = antigravityModelId;
 
   private readonly binaryPathOverride?: string;
   private readonly modelCacheStore?: RuntimeModelCache;
@@ -73,7 +74,10 @@ export class AntigravityRuntime implements AgentRuntime {
   constructor(options: AntigravityRuntimeOptions = {}) {
     this.binaryPathOverride = options.binaryPath;
     this.modelCacheStore = options.modelCache;
-    this.modelCache = options.modelCache?.load(this.id) ?? null;
+    this.modelCache = options.modelCache?.load(this.id)?.map((model) => {
+      const id = antigravityModelId(model.id);
+      return id === model.id ? model : { ...model, id, label: id };
+    }) ?? null;
     setImmediate(() => warnIfAntigravityVersionBelowMinimum());
   }
 
@@ -299,6 +303,7 @@ export function parseModelCatalog(output: string): ModelInfo[] {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0 && !/^error:/i.test(line))
+    .map(antigravityModelId)
     .filter((line) => {
       if (seen.has(line)) return false;
       seen.add(line);

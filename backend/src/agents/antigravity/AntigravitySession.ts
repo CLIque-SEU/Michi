@@ -19,6 +19,14 @@ const DEFAULT_PRINT_TIMEOUT_MS = (() => {
 
 const CONVERSATION_ID_RE = /Created conversation ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
 
+/** `agy models` can print slug<TAB>name. Use the exact name listed by
+ * `--model`, as with older one-column catalogs. Saved IDs can be whole rows. */
+export function antigravityModelId(value: string): string {
+  const fields = value.split("\t");
+  if (fields.length !== 2 || !fields[0].trim()) return value;
+  return fields[1].trim() || value;
+}
+
 export class AntigravityCliError extends Error {
   constructor(message: string) {
     super(message);
@@ -81,7 +89,7 @@ export class AntigravitySession implements AgentSession {
     this.agentName = opts.agentName;
     this.firstTurnPrefix = opts.firstTurnPrefix ?? "";
     this.externalConversationId = opts.externalConversationId ?? null;
-    this.model = opts.model ?? null;
+    this.model = opts.model == null ? null : antigravityModelId(opts.model);
     this.mode = opts.mode ?? null;
   }
 
@@ -249,7 +257,7 @@ export class AntigravitySession implements AgentSession {
   }
 
   async setModel(modelId: string): Promise<void> {
-    this.model = modelId;
+    this.model = antigravityModelId(modelId);
   }
 }
 

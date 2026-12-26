@@ -94,6 +94,37 @@ describe('AntigravityRuntime model catalog', () => {
     ]);
   });
 
+  test('uses the exact available model name from TSV rows and deduplicates legacy labels', () => {
+    const models = parseModelCatalog([
+      'gemini-4-neon-high\tGemini Neon (High)',
+      'gemini-4-neon-medium\tGemini Neon (Medium)',
+      'Gemini Neon (High)',
+    ].join('\r\n'));
+    assert.deepEqual(models, [
+      { id: 'Gemini Neon (High)', label: 'Gemini Neon (High)', isDefault: true },
+      { id: 'Gemini Neon (Medium)', label: 'Gemini Neon (Medium)', isDefault: undefined },
+    ]);
+  });
+
+  test('normalizes cached TSV rows and the matching saved choice before a refresh', async () => {
+    const row = 'gemini-4-neon-medium\tGemini Neon (Medium)';
+    const runtime = new AntigravityRuntime({
+      binaryPath: FAKE_AGY,
+      modelCache: {
+        load: () => [{ id: row, label: row, isDefault: true }, { id: 'other', label: 'Other' }],
+        save: () => {},
+      },
+    });
+    const cached = await runtime.listModels();
+    await runtime.refreshModels();
+    assert.deepEqual(cached, [
+      { id: 'Gemini Neon (Medium)', label: 'Gemini Neon (Medium)', isDefault: true },
+      { id: 'other', label: 'Other' },
+    ]);
+    assert.equal(runtime.canonicalModelId(row), 'Gemini Neon (Medium)');
+    assert.equal(runtime.canonicalModelId('unknown-model'), 'unknown-model');
+  });
+
   test('returns a cached snapshot immediately and refreshes it in the background', async () => {
     const cached: ModelInfo[] = [{ id: 'Cached', label: 'Cached' }];
     let saved: ModelInfo[] | null = null;
